@@ -115,12 +115,15 @@ fun CameraBackdropLayer(
         label = "camera_vignette_alpha"
     )
 
+    val boundCameraProvider = remember { arrayOfNulls<ProcessCameraProvider>(1) }
+
     LaunchedEffect(isFrontCamera, lifecycleOwner) {
         val providerFuture = ProcessCameraProvider.getInstance(context)
         providerFuture.addListener(
             {
                 try {
                     val cameraProvider = providerFuture.get()
+                    boundCameraProvider[0] = cameraProvider
                     val preferredSelector = if (isFrontCamera) {
                         CameraSelector.DEFAULT_FRONT_CAMERA
                     } else {
@@ -152,8 +155,10 @@ fun CameraBackdropLayer(
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .build()
                         .also { analysis ->
-                            analysis.setAnalyzer(mlExecutor) { imageProxy ->
-                                onAnalyzeFrame(imageProxy)
+                            if (!mlExecutor.isShutdown) {
+                                analysis.setAnalyzer(mlExecutor) { imageProxy ->
+                                    onAnalyzeFrame(imageProxy)
+                                }
                             }
                         }
 
@@ -165,8 +170,8 @@ fun CameraBackdropLayer(
                         imageAnalysis
                     )
                     onCameraAvailabilityChanged(false)
-                } catch (e: Exception) {
-                    Log.w("CameraBackdropLayer", "CameraX bind failed", e)
+                } catch (t: Throwable) {
+                    Log.w("CameraBackdropLayer", "CameraX bind failed", t)
                     onCameraAvailabilityChanged(true)
                 }
             },
@@ -177,7 +182,8 @@ fun CameraBackdropLayer(
     DisposableEffect(Unit) {
         onDispose {
             runCatching {
-                ProcessCameraProvider.getInstance(context).get().unbindAll()
+                boundCameraProvider[0]?.unbindAll()
+                boundCameraProvider[0] = null
             }
         }
     }

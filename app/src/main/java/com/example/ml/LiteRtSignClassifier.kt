@@ -10,7 +10,7 @@ import java.io.Closeable
 /**
  * On-device LiteRT (CompiledModel) sign classifier runner.
  * Must be initialized, invoked, and closed exclusively on the dedicated single-thread ML executor.
- * Reuses pre-allocated TensorBuffers across frames to avoid per-frame native heap leaks.
+ * Reuses pre-allocated TensorBuffers across frames and closes partial allocations on init failure.
  */
 class LiteRtSignClassifier(
     private val context: Context,
@@ -37,29 +37,36 @@ class LiteRtSignClassifier(
             return
         }
 
+        var localModel: CompiledModel? = null
+        var localInputs: List<TensorBuffer> = emptyList()
+        var localOutputs: List<TensorBuffer> = emptyList()
+
         try {
-            val model = CompiledModel.create(
+            localModel = CompiledModel.create(
                 context.assets,
                 modelAssetPath,
                 CompiledModel.Options(Accelerator.CPU)
             )
-            val inputs = model.createInputBuffers()
-            val outputs = model.createOutputBuffers()
+            localInputs = localModel.createInputBuffers()
+            localOutputs = localModel.createOutputBuffers()
 
-            // Warm-up pass on worker thread
-            if (inputs.isNotEmpty() && outputs.isNotEmpty()) {
-                inputs[0].writeFloat(FloatArray(FEATURE_VECTOR_SIZE))
-                model.run(inputs, outputs)
-                outputs[0].readFloat()
+            // Warm-up pass on worker thread to validate shapes and native kernels
+            if (localInputs.isNotEmpty() && localOutputs.isNotEmpty()) {
+                localInputs[0].writeFloat(FloatArray(FEATURE_VECTOR_SIZE))
+                localModel.run(localInputs, localOutputs)
+                localOutputs[0].readFloat()
             }
 
-            compiledModel = model
-            inputBuffers = inputs
-            outputBuffers = outputs
+            compiledModel = localModel
+            inputBuffers = localInputs
+            outputBuffers = localOutputs
             isLoaded = true
             Log.i(TAG, "LiteRT CompiledModel initialized on CPU accelerator.")
         } catch (t: Throwable) {
             Log.w(TAG, "LiteRT CompiledModel initialization skipped; falling back to kinematic classifier.", t)
+            localInputs.forEach { runCatching { it.close() } }
+            localOutputs.forEach { runCatching { it.close() } }
+            runCatching { localModel?.close() }
             close()
         }
     }

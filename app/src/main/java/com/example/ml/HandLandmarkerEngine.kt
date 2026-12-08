@@ -16,13 +16,13 @@ import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult
 import java.io.Closeable
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Non-blocking MediaPipe Hand Landmarker running in LIVE_STREAM mode on a dedicated
- * single-thread ExecutorService. Extracts up to 2 hands (21 3D keypoints each), normalizes
- * landmarks relative to wrist origin + palm scale, mirrors X coordinates for front camera,
- * and forwards frames to the LiteRT + kinematic sign recognition pipeline.
+ * single-thread ExecutorService. All LiteRT and kinematic classifier operations are
+ * serialized onto [mlExecutor] so native buffers and motion history stay thread-safe.
  */
 class HandLandmarkerEngine(
     private val context: Context,
@@ -32,10 +32,12 @@ class HandLandmarkerEngine(
 ) : Closeable {
 
     val mlExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "SignVoice-ML-Worker").apply { priority = Thread.NORM_PRIORITY }
+        Thread(runnable, "SignWave-ML-Worker").apply { priority = Thread.NORM_PRIORITY }
     }
 
+    @Volatile
     private var handLandmarker: HandLandmarker? = null
+
     private val liteRtClassifier = LiteRtSignClassifier(context, classLabels)
     private val kinematicClassifier = LandmarkGestureClassifier()
 
@@ -46,14 +48,14 @@ class HandLandmarkerEngine(
     var isFrontCamera: Boolean = true
 
     fun startAsync() {
-        mlExecutor.execute {
-            if (isClosed.get() || isInitialized.get()) return@execute
+        submitOnWorker {
+            if (isClosed.get() || isInitialized.get()) return@submitOnWorker
             runCatching {
                 liteRtClassifier.initializeOnWorkerThread()
                 setupHandLandmarker()
             }.onFailure { err ->
-                Log.w(TAG, "ML pipeline initialization deferred/unavailable on this ABI", err)
-                onPipelineError(err.message ?: "Hand landmarker unavailable on this device ABI")
+                Log.w(TAG, "ML pipeline initialization unavailable on this device", err)
+                onPipelineError(err.message ?: "Hand landmarker unavailable on this device")
             }
             isInitialized.set(true)
         }
@@ -83,7 +85,10 @@ class HandLandmarkerEngine(
                 .setMinHandDetectionConfidence(0.55f)
                 .setMinHandPresenceConfidence(0.55f)
                 .setMinTrackingConfidence(0.55f)
-                .setResultListener { result, _ -> handleMediaPipeResult(result) }
+                .setResultListener { result, _ ->
+                    // Marshal result processing onto mlExecutor to serialize LiteRT & kinematic state
+                    submitOnWorker { handleMediaPipeResult(result) }
+                }
                 .setErrorListener { error ->
                     Log.e(TAG, "MediaPipe live stream error", error)
                 }
@@ -93,6 +98,7 @@ class HandLandmarkerEngine(
             Log.i(TAG, "MediaPipe HandLandmarker initialized in LIVE_STREAM mode (2 hands).")
         } catch (t: Throwable) {
             Log.e(TAG, "Failed to create HandLandmarker", t)
+            handLandmarker = null
             onPipelineError(t.message ?: "Unable to initialize hand landmarker")
         }
     }
@@ -132,58 +138,78 @@ class HandLandmarkerEngine(
         } catch (t: Throwable) {
             Log.e(TAG, "Frame analysis error", t)
         } finally {
-            imageProxy.close()
+            runCatching { imageProxy.close() }
         }
     }
 
     private fun handleMediaPipeResult(result: HandLandmarkerResult) {
         if (isClosed.get()) return
-        val timestampMs = SystemClock.uptimeMillis()
-        val frontCamera = isFrontCamera
+        runCatching {
+            val timestampMs = SystemClock.uptimeMillis()
+            val frontCamera = isFrontCamera
 
-        val rawHands = result.landmarks().map { handPoints ->
-            handPoints.map { pt -> HandPoint3D(pt.x(), pt.y(), pt.z()) }
-        }
-        val handednessLabels = result.handedness().map { categories ->
-            categories.firstOrNull()?.categoryName() ?: "Unknown"
-        }
-
-        val normalizedFrame = LandmarkNormalizer.normalizeFrame(
-            rawHands = rawHands,
-            handednessLabels = handednessLabels,
-            isFrontCamera = frontCamera,
-            timestampMs = timestampMs
-        )
-
-        val prediction = if (normalizedFrame.hands.isNotEmpty()) {
-            val liteRtPrediction = if (liteRtClassifier.isLoaded) {
-                liteRtClassifier.classify(normalizedFrame.toFeatureVector126())
-            } else {
-                null
+            val rawHands = result.landmarks().map { handPoints ->
+                handPoints.map { pt -> HandPoint3D(pt.x(), pt.y(), pt.z()) }
             }
-            liteRtPrediction ?: kinematicClassifier.classify(normalizedFrame)
-        } else {
-            kinematicClassifier.classify(normalizedFrame)
-        }
+            val handednessLabels = result.handedness().map { categories ->
+                categories.firstOrNull()?.categoryName() ?: "Unknown"
+            }
 
-        onFrameRecognized(normalizedFrame, prediction)
+            val normalizedFrame = LandmarkNormalizer.normalizeFrame(
+                rawHands = rawHands,
+                handednessLabels = handednessLabels,
+                isFrontCamera = frontCamera,
+                timestampMs = timestampMs
+            )
+
+            val prediction = if (normalizedFrame.hands.isNotEmpty()) {
+                val liteRtPrediction = if (liteRtClassifier.isLoaded) {
+                    liteRtClassifier.classify(normalizedFrame.toFeatureVector126())
+                } else {
+                    null
+                }
+                liteRtPrediction ?: kinematicClassifier.classify(normalizedFrame)
+            } else {
+                kinematicClassifier.classify(normalizedFrame)
+            }
+
+            onFrameRecognized(normalizedFrame, prediction)
+        }.onFailure { err ->
+            Log.e(TAG, "Error processing hand landmarks", err)
+        }
     }
 
     fun resetMotionState() {
-        mlExecutor.execute {
+        submitOnWorker {
             kinematicClassifier.reset()
+        }
+    }
+
+    private fun submitOnWorker(block: () -> Unit) {
+        if (isClosed.get() || mlExecutor.isShutdown) return
+        try {
+            mlExecutor.execute(block)
+        } catch (_: RejectedExecutionException) {
+            // Engine is shutting down; safely drop work
         }
     }
 
     override fun close() {
         if (!isClosed.compareAndSet(false, true)) return
-        mlExecutor.execute {
-            runCatching { handLandmarker?.close() }
+        try {
+            if (!mlExecutor.isShutdown) {
+                mlExecutor.execute {
+                    runCatching { handLandmarker?.close() }
+                    handLandmarker = null
+                    runCatching { liteRtClassifier.close() }
+                    kinematicClassifier.reset()
+                }
+            }
+        } catch (_: RejectedExecutionException) {
             handLandmarker = null
-            runCatching { liteRtClassifier.close() }
-            kinematicClassifier.reset()
+        } finally {
+            mlExecutor.shutdown()
         }
-        mlExecutor.shutdown()
     }
 
     companion object {
