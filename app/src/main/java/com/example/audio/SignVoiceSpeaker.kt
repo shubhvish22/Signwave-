@@ -159,12 +159,15 @@ class SignVoiceSpeaker(context: Context) : Closeable {
     }
 
     fun toggleMute(): Boolean {
-        val nextMuted = !_isMuted.value
-        _isMuted.value = nextMuted
-        if (nextMuted) {
-            stop()
+        return synchronized(engineLock) {
+            val nextMuted = !_isMuted.value
+            _isMuted.value = nextMuted
+            if (nextMuted) {
+                runCatching { tts?.stop() }
+                _isSpeaking.value = false
+            }
+            nextMuted
         }
-        return nextMuted
     }
 
     fun stop() {

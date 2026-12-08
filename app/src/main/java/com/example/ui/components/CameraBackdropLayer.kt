@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
@@ -84,6 +85,9 @@ fun CameraBackdropLayer(
     val lifecycleOwner = LocalLifecycleOwner.current
     val haptics = LocalHapticFeedback.current
     val backdropCd = stringResource(R.string.cd_camera_backdrop)
+    val currentOnAnalyzeFrame by rememberUpdatedState(onAnalyzeFrame)
+    val currentOnFocusPeekChanged by rememberUpdatedState(onFocusPeekChanged)
+    val currentOnCameraAvailabilityChanged by rememberUpdatedState(onCameraAvailabilityChanged)
 
     val previewView = remember {
         PreviewView(context).apply {
@@ -145,7 +149,7 @@ fun CameraBackdropLayer(
                     }
 
                     if (activeSelector == null) {
-                        onCameraAvailabilityChanged(true)
+                        currentOnCameraAvailabilityChanged(true)
                         return@addListener
                     }
 
@@ -159,7 +163,7 @@ fun CameraBackdropLayer(
                         .build()
                         .also { analysis ->
                             analysis.setAnalyzer(analysisExecutor) { imageProxy ->
-                                onAnalyzeFrame(imageProxy)
+                                currentOnAnalyzeFrame(imageProxy)
                             }
                         }
 
@@ -172,10 +176,10 @@ fun CameraBackdropLayer(
                     )
                     boundProvider = cameraProvider
                     boundAnalysis = imageAnalysis
-                    onCameraAvailabilityChanged(false)
+                    currentOnCameraAvailabilityChanged(false)
                 } catch (t: Throwable) {
                     Log.w("CameraBackdropLayer", "CameraX bind failed", t)
-                    onCameraAvailabilityChanged(true)
+                    currentOnCameraAvailabilityChanged(true)
                 }
             },
             ContextCompat.getMainExecutor(context)
@@ -205,14 +209,14 @@ fun CameraBackdropLayer(
                                 delay(FOCUS_PEEK_HOLD_MS)
                                 peekTriggered = true
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onFocusPeekChanged(true)
+                                currentOnFocusPeekChanged(true)
                             }
                             try {
                                 tryAwaitRelease()
                             } finally {
                                 holdJob.cancel()
                                 if (peekTriggered) {
-                                    onFocusPeekChanged(false)
+                                    currentOnFocusPeekChanged(false)
                                 }
                             }
                         }
