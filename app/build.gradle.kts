@@ -1,5 +1,8 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.net.HttpURLConnection
 import java.net.URI
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.tasks.OutputDirectory
@@ -170,26 +173,57 @@ abstract class FetchMediaPipeModelTask : DefaultTask() {
     modelFile.parentFile.mkdirs()
     val tempFile = outputDir.file("hand_landmarker.task.tmp").get().asFile
     runCatching {
-      val connection = (URI.create(
+      var currentUrl = URI.create(
         "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
-      ).toURL().openConnection() as java.net.HttpURLConnection).apply {
-        instanceFollowRedirects = true
-        connectTimeout = 10_000
-        readTimeout = 20_000
+      ).toURL()
+      var redirects = 0
+      var connection: HttpURLConnection? = null
+      try {
+        while (redirects < 5) {
+          val conn = (currentUrl.openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
+            connectTimeout = 10_000
+            readTimeout = 20_000
+          }
+          connection = conn
+          val code = conn.responseCode
+          if (code in 300..399) {
+            val location = conn.getHeaderField("Location") ?: error("Redirect HTTP $code missing Location")
+            currentUrl = currentUrl.toURI().resolve(location).toURL()
+            conn.disconnect()
+            redirects++
+            continue
+          }
+          if (code !in 200..299) {
+            error("HTTP $code")
+          }
+          conn.inputStream.use { input ->
+            tempFile.outputStream().use { output -> input.copyTo(output) }
+          }
+          break
+        }
+        if (redirects >= 5) {
+          error("Too many HTTP redirects")
+        }
+      } finally {
+        connection?.disconnect()
       }
-      val code = connection.responseCode
-      if (code !in 200..299) {
-        error("HTTP $code")
-      }
-      connection.inputStream.use { input ->
-        tempFile.outputStream().use { output -> input.copyTo(output) }
-      }
+
       val bytes = tempFile.length()
       if (bytes > 0L) {
-        if (modelFile.exists()) modelFile.delete()
-        if (!tempFile.renameTo(modelFile)) {
-          tempFile.copyTo(modelFile, overwrite = true)
-          tempFile.delete()
+        try {
+          Files.move(
+            tempFile.toPath(),
+            modelFile.toPath(),
+            StandardCopyOption.REPLACE_EXISTING,
+            StandardCopyOption.ATOMIC_MOVE
+          )
+        } catch (_: Exception) {
+          Files.move(
+            tempFile.toPath(),
+            modelFile.toPath(),
+            StandardCopyOption.REPLACE_EXISTING
+          )
         }
         logger.lifecycle("Bundled MediaPipe hand_landmarker.task (${modelFile.length()} bytes)")
       } else {
