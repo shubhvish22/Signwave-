@@ -1,4 +1,9 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.net.URI
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
 
 plugins {
   alias(libs.plugins.android.application)
@@ -151,4 +156,32 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.tooling)
   // "ksp"(libs.androidx.room.compiler)
   // "ksp"(libs.moshi.kotlin.codegen)
+}
+
+abstract class FetchMediaPipeModelTask : DefaultTask() {
+  @get:OutputDirectory
+  abstract val outputDir: DirectoryProperty
+
+  @TaskAction
+  fun fetchModel() {
+    val modelFile = outputDir.file("hand_landmarker.task").get().asFile
+    if (!modelFile.exists() || modelFile.length() == 0L) {
+      runCatching {
+        modelFile.parentFile.mkdirs()
+        URI.create(
+          "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
+        ).toURL().openStream().use { input ->
+          modelFile.outputStream().use { output -> input.copyTo(output) }
+        }
+      }
+    }
+  }
+}
+
+androidComponents {
+  onVariants { variant ->
+    val capName = variant.name.replaceFirstChar { it.uppercase() }
+    val fetchTask = tasks.register("fetchMediaPipeModel$capName", FetchMediaPipeModelTask::class.java)
+    variant.sources.assets?.addGeneratedSourceDirectory(fetchTask, FetchMediaPipeModelTask::outputDir)
+  }
 }
