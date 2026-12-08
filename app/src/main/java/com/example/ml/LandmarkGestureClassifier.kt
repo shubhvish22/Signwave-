@@ -1,0 +1,333 @@
+package com.example.ml
+
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.sqrt
+
+data class RawSignPrediction(
+    val signId: String,
+    val confidence: Float,
+    val isDynamic: Boolean
+)
+
+/**
+ * Production on-device kinematic & geometric ASL sign classifier operating directly on
+ * MediaPipe's normalized 21 3D keypoints (1-hand and 2-hand) plus an 18-frame motion sequence buffer.
+ */
+class LandmarkGestureClassifier {
+
+    private data class MotionSample(
+        val wristX: Float,
+        val wristY: Float,
+        val palmScale: Float,
+        val handCount: Int,
+        val timestampMs: Long
+    )
+
+    private val motionHistory = ArrayDeque<MotionSample>(DYNAMIC_BUFFER_CAPACITY)
+
+    fun reset() {
+        motionHistory.clear()
+    }
+
+    fun classify(frame: NormalizedHandFrame): RawSignPrediction? {
+        val hands = frame.hands
+        if (hands.isEmpty()) {
+            if (motionHistory.size > 4) {
+                motionHistory.removeFirst()
+            }
+            return null
+        }
+
+        val primary = hands[0]
+        recordMotion(primary, hands.size, frame.timestampMs)
+
+        // 1. Check 2-hand signs first (HELP, MORE)
+        if (hands.size >= 2) {
+            classifyTwoHandSign(hands[0], hands[1])?.let { return it }
+        }
+
+        // 2. Analyze canonical finger extension & curl geometry on primary hand
+        val geom = extractHandGeometry(primary)
+
+        // 3. Check dynamic 18-frame trajectory signs (HELLO, THANK YOU, PLEASE, YES, NO, SORRY)
+        classifyDynamicSign(primary, geom)?.let { return it }
+
+        // 4. Check static whole-word & fingerspelling handshapes
+        return classifyStaticSign(geom)
+    }
+
+    private fun recordMotion(hand: NormalizedHand, handCount: Int, timestampMs: Long) {
+        if (motionHistory.size >= DYNAMIC_BUFFER_CAPACITY) {
+            motionHistory.removeFirst()
+        }
+        motionHistory.addLast(
+            MotionSample(
+                wristX = hand.wristAnchorX,
+                wristY = hand.wristAnchorY,
+                palmScale = hand.palmScale,
+                handCount = handCount,
+                timestampMs = timestampMs
+            )
+        )
+    }
+
+    private data class HandGeometry(
+        val thumbExtended: Boolean,
+        val indexExtended: Boolean,
+        val middleExtended: Boolean,
+        val ringExtended: Boolean,
+        val pinkyExtended: Boolean,
+        val thumbIndexPinch: Float,
+        val thumbMiddlePinch: Float,
+        val indexMiddleSpread: Float,
+        val middleRingSpread: Float,
+        val thumbUp: Boolean,
+        val fingersUp: Boolean,
+        val indexHorizontal: Boolean,
+        val handCurvedC: Boolean,
+        val avgCurlRatio: Float
+    )
+
+    private fun extractHandGeometry(hand: NormalizedHand): HandGeometry {
+        val lm = hand.landmarks
+
+        // Finger extension: tip distance from wrist vs PIP distance from wrist
+        val indexExt = dist3D(lm[8], lm[0]) / (dist3D(lm[6], lm[0]) + EPS) > 1.24f
+        val middleExt = dist3D(lm[12], lm[0]) / (dist3D(lm[10], lm[0]) + EPS) > 1.24f
+        val ringExt = dist3D(lm[16], lm[0]) / (dist3D(lm[14], lm[0]) + EPS) > 1.22f
+        val pinkyExt = dist3D(lm[20], lm[0]) / (dist3D(lm[18], lm[0]) + EPS) > 1.20f
+
+        // Thumb extension: thumb tip far from index MCP & pinky MCP
+        val thumbToPinkyMcp = dist3D(lm[4], lm[17])
+        val thumbIpToPinkyMcp = dist3D(lm[3], lm[17])
+        val thumbExt = thumbToPinkyMcp > thumbIpToPinkyMcp * 1.12f && dist3D(lm[4], lm[5]) > 0.42f
+
+        val thumbIndexPinch = dist3D(lm[4], lm[8])
+        val thumbMiddlePinch = dist3D(lm[4], lm[12])
+        val indexMiddleSpread = dist2D(lm[8], lm[12])
+        val middleRingSpread = dist2D(lm[12], lm[16])
+
+        // Thumb pointing upward (y negative in normalized image space since top is 0)
+        val thumbUp = thumbExt && (lm[4].y < lm[2].y - 0.25f) && abs(lm[4].y - lm[2].y) > abs(lm[4].x - lm[2].x)
+        val fingersUp = lm[8].y < lm[5].y - 0.25f
+        val indexHorizontal = indexExt && abs(lm[8].x - lm[5].x) > abs(lm[8].y - lm[5].y) * 1.25f
+
+        // C-shape curve: fingers partially curled with open aperture between thumb and fingertips
+        val avgCurl = (
+            dist3D(lm[8], lm[0]) / (dist3D(lm[6], lm[0]) + EPS) +
+                dist3D(lm[12], lm[0]) / (dist3D(lm[10], lm[0]) + EPS) +
+                dist3D(lm[16], lm[0]) / (dist3D(lm[14], lm[0]) + EPS)
+            ) / 3f
+        val handCurvedC = !indexExt && !middleExt && avgCurl in 0.92f..1.20f && thumbIndexPinch in 0.45f..1.15f
+
+        return HandGeometry(
+            thumbExtended = thumbExt,
+            indexExtended = indexExt,
+            middleExtended = middleExt,
+            ringExtended = ringExt,
+            pinkyExtended = pinkyExt,
+            thumbIndexPinch = thumbIndexPinch,
+            thumbMiddlePinch = thumbMiddlePinch,
+            indexMiddleSpread = indexMiddleSpread,
+            middleRingSpread = middleRingSpread,
+            thumbUp = thumbUp,
+            fingersUp = fingersUp,
+            indexHorizontal = indexHorizontal,
+            handCurvedC = handCurvedC,
+            avgCurlRatio = avgCurl
+        )
+    }
+
+    private fun classifyTwoHandSign(handA: NormalizedHand, handB: NormalizedHand): RawSignPrediction? {
+        val gA = extractHandGeometry(handA)
+        val gB = extractHandGeometry(handB)
+        val wristDist = hypot(handA.wristAnchorX - handB.wristAnchorX, handA.wristAnchorY - handB.wristAnchorY)
+
+        // HELP: One thumbs-up fist resting on/rising above an open palm
+        val aIsThumbsUp = gA.thumbUp && !gA.indexExtended && !gA.middleExtended && !gA.ringExtended && !gA.pinkyExtended
+        val bIsThumbsUp = gB.thumbUp && !gB.indexExtended && !gB.middleExtended && !gB.ringExtended && !gB.pinkyExtended
+        val aIsOpen = gA.indexExtended && gA.middleExtended && gA.ringExtended && gA.pinkyExtended
+        val bIsOpen = gB.indexExtended && gB.middleExtended && gB.ringExtended && gB.pinkyExtended
+
+        if (((aIsThumbsUp && bIsOpen) || (bIsThumbsUp && aIsOpen)) && wristDist < 0.38f) {
+            return RawSignPrediction("sign_help", 0.92f, isDynamic = true)
+        }
+
+        // MORE: Both hands pinched (O-bunch) brought close together in front of chest
+        val aPinched = gA.thumbIndexPinch < 0.36f && gA.thumbMiddlePinch < 0.44f
+        val bPinched = gB.thumbIndexPinch < 0.36f && gB.thumbMiddlePinch < 0.44f
+        if (aPinched && bPinched && wristDist < 0.34f) {
+            return RawSignPrediction("sign_more", 0.89f, isDynamic = true)
+        }
+
+        return null
+    }
+
+    private fun classifyDynamicSign(hand: NormalizedHand, geom: HandGeometry): RawSignPrediction? {
+        if (motionHistory.size < 8) return null
+        val samples = motionHistory.toList()
+        val first = samples.first()
+        val last = samples.last()
+
+        var minX = Float.MAX_VALUE
+        var maxX = -Float.MAX_VALUE
+        var minY = Float.MAX_VALUE
+        var maxY = -Float.MAX_VALUE
+        var xDirectionChanges = 0
+        var prevDx = 0f
+
+        for (i in samples.indices) {
+            val s = samples[i]
+            if (s.wristX < minX) minX = s.wristX
+            if (s.wristX > maxX) maxX = s.wristX
+            if (s.wristY < minY) minY = s.wristY
+            if (s.wristY > maxY) maxY = s.wristY
+
+            if (i > 0) {
+                val dx = s.wristX - samples[i - 1].wristX
+                if (abs(dx) > 0.008f) {
+                    if (prevDx != 0f && (dx * prevDx < 0f)) {
+                        xDirectionChanges++
+                    }
+                    prevDx = dx
+                }
+            }
+        }
+
+        val spanX = maxX - minX
+        val spanY = maxY - minY
+        val netDy = last.wristY - first.wristY
+
+        val isOpenPalm = geom.indexExtended && geom.middleExtended && geom.ringExtended && geom.pinkyExtended
+        val isClosedFist = !geom.indexExtended && !geom.middleExtended && !geom.ringExtended && !geom.pinkyExtended
+
+        // HELLO: Open palm with lateral wave oscillation
+        if (isOpenPalm && spanX > 0.075f && xDirectionChanges >= 1) {
+            return RawSignPrediction("sign_hello", 0.91f, isDynamic = true)
+        }
+
+        // THANK YOU: Flat palm sweeping downward & forward from upper-mid frame (chin area)
+        if (isOpenPalm && first.wristY < 0.56f && netDy > 0.065f && spanX < 0.14f) {
+            return RawSignPrediction("sign_thank_you", 0.90f, isDynamic = true)
+        }
+
+        // PLEASE: Open palm making circular rubbing motion in mid-lower frame (chest)
+        if (isOpenPalm && hand.wristAnchorY > 0.45f && spanX > 0.055f && spanY > 0.055f) {
+            return RawSignPrediction("sign_please", 0.87f, isDynamic = true)
+        }
+
+        // YES: Closed S-fist nodding vertically
+        if (isClosedFist && !geom.thumbUp && spanY > 0.06f && spanY > spanX * 1.3f) {
+            return RawSignPrediction("sign_yes", 0.89f, isDynamic = true)
+        }
+
+        // SORRY: Closed fist making circular motion over chest
+        if (isClosedFist && !geom.thumbUp && spanX > 0.05f && spanY > 0.05f && hand.wristAnchorY > 0.45f) {
+            return RawSignPrediction("sign_sorry", 0.86f, isDynamic = true)
+        }
+
+        // NO: Index + middle tapping thumb repeatedly (pinch close while ring & pinky curled)
+        if (!geom.ringExtended && !geom.pinkyExtended && geom.thumbIndexPinch < 0.34f && geom.thumbMiddlePinch < 0.38f) {
+            return RawSignPrediction("sign_no", 0.88f, isDynamic = true)
+        }
+
+        return null
+    }
+
+    private fun classifyStaticSign(geom: HandGeometry): RawSignPrediction? {
+        // I LOVE YOU: Thumb, index, and pinky extended; middle & ring curled
+        if (geom.thumbExtended && geom.indexExtended && !geom.middleExtended && !geom.ringExtended && geom.pinkyExtended) {
+            return RawSignPrediction("sign_love", 0.94f, isDynamic = false)
+        }
+
+        // OK / Letter F: Thumb & index form circle, middle/ring/pinky extended
+        if (geom.thumbIndexPinch < 0.34f && geom.middleExtended && geom.ringExtended && geom.pinkyExtended) {
+            return RawSignPrediction("sign_ok", 0.92f, isDynamic = false)
+        }
+
+        // WATER / W: Index, middle, ring extended & spread; thumb and pinky closed
+        if (geom.indexExtended && geom.middleExtended && geom.ringExtended && !geom.pinkyExtended && !geom.thumbExtended) {
+            return RawSignPrediction("sign_water", 0.90f, isDynamic = false)
+        }
+
+        // GOOD: Thumbs-up approval gesture
+        if (geom.thumbUp && !geom.indexExtended && !geom.middleExtended && !geom.ringExtended && !geom.pinkyExtended) {
+            return RawSignPrediction("sign_good", 0.92f, isDynamic = false)
+        }
+
+        // STOP: All 5 digits extended upright & splayed
+        if (geom.thumbExtended && geom.indexExtended && geom.middleExtended && geom.ringExtended && geom.pinkyExtended && geom.fingersUp) {
+            return RawSignPrediction("sign_stop", 0.89f, isDynamic = false)
+        }
+
+        // Letter B: 4 fingers straight up together, thumb tucked across palm
+        if (!geom.thumbExtended && geom.indexExtended && geom.middleExtended && geom.ringExtended && geom.pinkyExtended && geom.indexMiddleSpread < 0.36f) {
+            return RawSignPrediction("letter_b", 0.87f, isDynamic = false)
+        }
+
+        // PEACE / V: Index & middle extended and separated, others closed
+        if (geom.indexExtended && geom.middleExtended && !geom.ringExtended && !geom.pinkyExtended && !geom.thumbExtended) {
+            return if (geom.indexHorizontal) {
+                RawSignPrediction("letter_h", 0.88f, isDynamic = false)
+            } else if (geom.indexMiddleSpread > 0.28f) {
+                RawSignPrediction("sign_peace", 0.90f, isDynamic = false)
+            } else {
+                RawSignPrediction("letter_v", 0.86f, isDynamic = false)
+            }
+        }
+
+        // Letter L: Thumb and index extended at right angle
+        if (geom.thumbExtended && geom.indexExtended && !geom.middleExtended && !geom.ringExtended && !geom.pinkyExtended) {
+            return RawSignPrediction("letter_l", 0.90f, isDynamic = false)
+        }
+
+        // Letter D: Only index extended straight up
+        if (!geom.thumbExtended && geom.indexExtended && !geom.middleExtended && !geom.ringExtended && !geom.pinkyExtended) {
+            return RawSignPrediction("letter_d", 0.88f, isDynamic = false)
+        }
+
+        // Letter Y: Thumb and pinky extended
+        if (geom.thumbExtended && !geom.indexExtended && !geom.middleExtended && !geom.ringExtended && geom.pinkyExtended) {
+            return RawSignPrediction("letter_y", 0.90f, isDynamic = false)
+        }
+
+        // Letter I: Only pinky extended
+        if (!geom.thumbExtended && !geom.indexExtended && !geom.middleExtended && !geom.ringExtended && geom.pinkyExtended) {
+            return RawSignPrediction("letter_i", 0.89f, isDynamic = false)
+        }
+
+        // Letter O: All fingers curved touching thumb tip
+        if (!geom.indexExtended && !geom.middleExtended && !geom.ringExtended && !geom.pinkyExtended &&
+            geom.thumbIndexPinch < 0.34f && geom.thumbMiddlePinch < 0.42f
+        ) {
+            return RawSignPrediction("letter_o", 0.86f, isDynamic = false)
+        }
+
+        // Letter C: Curved aperture handshape
+        if (geom.handCurvedC) {
+            return RawSignPrediction("letter_c", 0.85f, isDynamic = false)
+        }
+
+        // Letter A: Compact fist with thumb resting alongside index
+        if (!geom.indexExtended && !geom.middleExtended && !geom.ringExtended && !geom.pinkyExtended && !geom.thumbUp) {
+            return RawSignPrediction("letter_a", 0.84f, isDynamic = false)
+        }
+
+        return null
+    }
+
+    private fun dist3D(a: HandPoint3D, b: HandPoint3D): Float {
+        val dx = a.x - b.x
+        val dy = a.y - b.y
+        val dz = a.z - b.z
+        return sqrt(dx * dx + dy * dy + dz * dz)
+    }
+
+    private fun dist2D(a: HandPoint3D, b: HandPoint3D): Float = hypot(a.x - b.x, a.y - b.y)
+
+    companion object {
+        private const val DYNAMIC_BUFFER_CAPACITY = 18
+        private const val EPS = 1e-4f
+    }
+}

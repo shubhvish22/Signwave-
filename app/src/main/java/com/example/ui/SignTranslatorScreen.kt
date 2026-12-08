@@ -1,0 +1,317 @@
+package com.example.ui
+
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.R
+import com.example.ui.components.AiVoiceOrb
+import com.example.ui.components.CameraBackdropLayer
+import com.example.ui.components.SignMeaningCapsule
+import com.example.ui.components.TranslationMessageBubble
+import com.example.ui.theme.AuroraCyan
+import com.example.ui.theme.AuroraIndigo
+import com.example.ui.theme.GlassBubbleBackdrop
+import com.example.ui.theme.GlassCapsuleBorder
+import com.example.ui.theme.GlassCapsuleFill
+import com.example.ui.theme.GlassTextPrimary
+import com.example.ui.theme.GlassTextSecondary
+import com.example.ui.theme.ObsidianBackdrop
+
+@Composable
+fun SignTranslatorScreen(
+    viewModel: SignTranslatorViewModel = viewModel()
+) {
+    val context = LocalContext.current
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    var hasCameraPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.CAMERA
+            ) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var permissionRequestedOnce by remember { mutableStateOf(false) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasCameraPermission = granted
+        permissionRequestedOnce = true
+    }
+
+    LaunchedEffect(Unit) {
+        if (!hasCameraPermission) {
+            permissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    val copiedText = stringResource(R.string.copied_to_clipboard)
+    val clearedText = stringResource(R.string.transcript_cleared)
+    val mutedText = stringResource(R.string.voice_muted_toast)
+    val unmutedText = stringResource(R.string.voice_unmuted_toast)
+    val frontCameraText = stringResource(R.string.camera_front_switched)
+    val backCameraText = stringResource(R.string.camera_back_switched)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianBackdrop)
+            .testTag("sign_translator_root")
+    ) {
+        if (!hasCameraPermission) {
+            CameraPermissionOverlay(
+                permanentlyDeniedHint = permissionRequestedOnce,
+                onRequestPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                onOpenSettings = {
+                    val intent = Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", context.packageName, null)
+                    )
+                    context.startActivity(intent)
+                }
+            )
+            return@Box
+        }
+
+        // Layer 0: Transparent Blurry Live Camera Backdrop with Focus Peek
+        CameraBackdropLayer(
+            isFrontCamera = uiState.isFrontCamera,
+            isFocusPeekActive = uiState.isFocusPeekActive,
+            cameraUnavailable = uiState.cameraUnavailable,
+            mlExecutor = viewModel.handLandmarkerEngine.mlExecutor,
+            onAnalyzeFrame = viewModel::analyzeFrame,
+            onFocusPeekChanged = viewModel::setFocusPeek,
+            onCameraAvailabilityChanged = viewModel::setCameraUnavailable,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        // Layer 1 (Top Center): Floating Sign + Meaning Capsule Popup
+        SignMeaningCapsule(
+            activeSign = uiState.activeSign,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 18.dp, start = 16.dp, end = 16.dp)
+        )
+
+        // Ephemeral non-intrusive feedback chip (copy, clear, mute, camera flip)
+        AnimatedVisibility(
+            visible = uiState.ephemeralToast != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(horizontal = 24.dp)
+        ) {
+            uiState.ephemeralToast?.let { toastMessage ->
+                Text(
+                    text = toastMessage,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = GlassTextPrimary,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(GlassBubbleBackdrop)
+                        .background(GlassCapsuleFill)
+                        .border(1.dp, GlassCapsuleBorder, CircleShape)
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .testTag("ephemeral_feedback_toast")
+                )
+            }
+        }
+
+        // Layer 2 & Layer 3 (Bottom Center Stack): Translation Bubble directly above AI Voice Orb
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .widthIn(max = 600.dp)
+                .navigationBarsPadding()
+                .padding(bottom = 20.dp, start = 20.dp, end = 20.dp)
+        ) {
+            // Layer 2: Auto-Sizing Translation Message Box
+            TranslationMessageBubble(
+                transcript = uiState.transcript,
+                confidence = uiState.lastConfidence,
+                onTapCopy = { text ->
+                    copyToClipboard(context, text)
+                    viewModel.notifyCopied(copiedText)
+                },
+                onSwipeClear = {
+                    viewModel.clearTranscript(clearedText)
+                }
+            )
+
+            // Layer 3: Interactive AI Voice Circle
+            AiVoiceOrb(
+                orbState = uiState.orbState,
+                onSingleTapReplay = viewModel::replayTranscript,
+                onDoubleTapToggleMute = {
+                    viewModel.toggleVoiceMute(mutedText, unmutedText)
+                },
+                onLongPressFlipCamera = {
+                    viewModel.toggleCameraFacing(frontCameraText, backCameraText)
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun CameraPermissionOverlay(
+    permanentlyDeniedHint: Boolean,
+    onRequestPermission: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        ObsidianBackdrop,
+                        Color(0xFF10192D),
+                        ObsidianBackdrop
+                    )
+                )
+            )
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(24.dp)
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .widthIn(max = 360.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(GlassCapsuleFill)
+                .border(1.dp, GlassCapsuleBorder, RoundedCornerShape(28.dp))
+                .padding(28.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                AuroraCyan.copy(alpha = 0.28f),
+                                AuroraIndigo.copy(alpha = 0.34f)
+                            )
+                        )
+                    )
+                    .border(1.dp, GlassCapsuleBorder, CircleShape)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Videocam,
+                    contentDescription = null,
+                    tint = AuroraCyan,
+                    modifier = Modifier.size(30.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            Text(
+                text = stringResource(R.string.camera_permission_title),
+                style = MaterialTheme.typography.titleLarge,
+                color = GlassTextPrimary,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = stringResource(R.string.camera_permission_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = GlassTextSecondary,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Button(
+                onClick = if (permanentlyDeniedHint) onOpenSettings else onRequestPermission,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = AuroraCyan,
+                    contentColor = ObsidianBackdrop
+                ),
+                modifier = Modifier
+                    .height(50.dp)
+                    .testTag("camera_permission_button")
+            ) {
+                Text(
+                    text = stringResource(
+                        if (permanentlyDeniedHint) {
+                            R.string.camera_permission_settings_cta
+                        } else {
+                            R.string.camera_permission_cta
+                        }
+                    ),
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+        }
+    }
+}
+
+private fun copyToClipboard(context: Context, text: String) {
+    val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+    manager.setPrimaryClip(ClipData.newPlainText("SignWave Translation", text))
+}

@@ -1,0 +1,262 @@
+[
+  {
+    "id": "sign_hello",
+    "gloss": "HELLO",
+    "meaning": "Warm greeting",
+    "category": "Greetings & Politeness",
+    "is_dynamic": true,
+    "is_fingerspelling": false,
+    "spoken_phrase": "Hello",
+    "icon_asset": "ic_sign_hello"
+  },
+  {
+    "id": "sign_thank_you",
+    "gloss": "THANK YOU",
+    "meaning": "Polite gratitude",
+    "category": "Greetings & Politeness",
+    "is_dynamic": true,
+    "is_fingerspelling": false,
+    "spoken_phrase": "Thank you",
+    "icon_asset": "ic_sign_thank_you"
+  },
+  {
+    "id": "sign_please",
+    "gloss": "PLEASE",
+    "meaning": "Polite request",
+    "category": "Greetings & Politeness",
+    "is_dynamic": true,
+    "is_fingerspelling": false,
+    "spoken_phrase": "Please",
+    "icon_asset": "ic_sign_please"
+  },
+  {
+    "id": "sign_sorry",
+    "gloss": "SORRY",
+    "meaning": "Sincere apology",
+    "category": "Greetings & Politeness",
+    "is_dynamic": true,
+    "is_fingerspelling": false,
+    "spoken_phrase": "Sorry",
+    "icon_asset": "ic_sign_yes"
+  },
+  {
+    "id": "sign_help",
+    "gloss": "HELP",
+    "meaning": "Urgent assistance",
+    "category": "Essentials & Safety",
+    "is_dynamic": true,
+    "is_fingerspelling": false,
+    "spoken_phrase": "Help",
+    "icon_asset": "ic_sign_help"
+  },
+  {
+    "id": "sign_water",
+    "gloss": "WATER",
+    "meaning": "Requesting drink",
+    "category": "Essentials & Safety",
+    "is_dynamic": false,
+    "is_fingerspelling": false,
+    "spoken_phrase": "Water",
+    "icon_asset": "ic_sign_water"
+  },
+  {
+    "id": "sign_stop",
+    "gloss": "STOP",
+    "meaning": "Halt immediately",
+    "category": "Essentials & Safety",
+    "is_dynamic": false,
+    "is_fingerspelling": false,
+    "spoken_phrase": "Stop",
+    "icon_asset": "ic_sign_stop"
+  },
+  {
+    "id": "sign_yes",
+    "gloss": "YES",
+    "meaning": "Affirmative reply",
+    "category": "Conversation",
+    "is_dynamic": true,
+    "is_fingerspelling": false,
+    "spoken_phrase": "Yes",
+    "icon_asset": "ic_sign_yes"
+  },
+  {
+    "id": "sign_no",
+    "gloss": "NO",
+    "meaning": "Negative reply",
+    "category": "Conversation",
+    "is_dynamic": true,
+    "is_fingerspelling": false,
+    "spoken_phrase": "No",
+    "icon_asset": "ic_sign_no"
+  },
+  {
+    "id": "sign_good",
+    "gloss": "GOOD",
+    "meaning": "Positive approval",
+    "category": "Conversation",
+    "is_dynamic": false,
+    "is_fingerspelling": false,
+    "spoken_phrase": "Good",
+    "icon_asset": "ic_sign_good"
+  },
+  {
+    "id": "sign_ok",
+    "gloss": "OK",
+    "meaning": "All clear",
+    "category": "Conversation",
+    "is_dynamic": false,
+    "is_fingerspelling": false,
+    "spoken_phrase": "Okay",
+    "icon_asset": "ic_sign_ok"
+  },
+  {
+    "id": "sign_love",
+    "gloss": "I LOVE YOU",
+    "meaning": "Warm affection",
+    "category": "Expression",
+    "is_dynamic": false,
+    "is_fingerspelling": false,
+    "spoken_phrase": "I love you",
+    "icon_asset": "ic_sign_love"
+  },
+  {
+    "id": "sign_more",
+    "gloss": "MORE",
+    "meaning": "Requesting extra",
+    "category": "Conversation",
+    "is_dynamic": true,
+    "is_fingerspelling": false,
+    "spoken_phrase": "More",
+    "icon_asset": "ic_sign_default"
+  },
+  {
+    "id": "sign_peace",
+    "gloss": "PEACE",
+    "meaning": "Calm goodwill",
+    "category": "Expression",
+    "is_dynamic": false,
+    "is_fingerspelling": false,
+    "spoken_phrase": "Peace",
+    "icon_asset": "ic_sign_default"
+  },
+  {
+    "id": "letter_a",
+    "gloss": "A",
+    "meaning": "Fingerspelled letter",
+    "category": "Fingerspelling",
+    "is_dynamic": false,
+    "is_fingerspelling": true,
+    "spoken_phrase": "A",
+    "icon_asset": "ic_sign_yes"
+  },
+  {
+    "id": "letter_b",
+    "gloss": "B",
+    "meaning": "Fingerspelled letter",
+    "category": "Fingerspelling",
+    "is_dynamic": false,
+    "is_fingerspelling": true,
+    "spoken_phrase": "B",
+    "icon_asset": "ic_sign_stop"
+  },
+  {
+    "id": "letter_c",
+    "gloss": "C",
+    "meaning": "Fingerspelled letter",
+    "category": "Fingerspelling",
+    "is_dynamic": false,
+    "is_fingerspelling": true,
+    "spoken_phrase": "C",
+    "icon_asset": "ic_sign_default"
+  },
+  {
+    "id": "letter_d",
+    "gloss": "D",
+    "meaning": "Fingerspelled letter",
+    "category": "Fingerspelling",
+    "is_dynamic": false,
+    "is_fingerspelling": true,
+    "spoken_phrase": "D",
+    "icon_asset": "ic_sign_default"
+  },
+  {
+    "id": "letter_f",
+    "gloss": "F",
+    "meaning": "Fingerspelled letter",
+    "category": "Fingerspelling",
+    "is_dynamic": false,
+    "is_fingerspelling": true,
+    "spoken_phrase": "F",
+    "icon_asset": "ic_sign_ok"
+  },
+  {
+    "id": "letter_h",
+    "gloss": "H",
+    "meaning": "Fingerspelled letter",
+    "category": "Fingerspelling",
+    "is_dynamic": false,
+    "is_fingerspelling": true,
+    "spoken_phrase": "H",
+    "icon_asset": "ic_sign_default"
+  },
+  {
+    "id": "letter_i",
+    "gloss": "I",
+    "meaning": "Fingerspelled letter",
+    "category": "Fingerspelling",
+    "is_dynamic": false,
+    "is_fingerspelling": true,
+    "spoken_phrase": "I",
+    "icon_asset": "ic_sign_default"
+  },
+  {
+    "id": "letter_l",
+    "gloss": "L",
+    "meaning": "Fingerspelled letter",
+    "category": "Fingerspelling",
+    "is_dynamic": false,
+    "is_fingerspelling": true,
+    "spoken_phrase": "L",
+    "icon_asset": "ic_sign_default"
+  },
+  {
+    "id": "letter_o",
+    "gloss": "O",
+    "meaning": "Fingerspelled letter",
+    "category": "Fingerspelling",
+    "is_dynamic": false,
+    "is_fingerspelling": true,
+    "spoken_phrase": "O",
+    "icon_asset": "ic_sign_ok"
+  },
+  {
+    "id": "letter_v",
+    "gloss": "V",
+    "meaning": "Fingerspelled letter",
+    "category": "Fingerspelling",
+    "is_dynamic": false,
+    "is_fingerspelling": true,
+    "spoken_phrase": "V",
+    "icon_asset": "ic_sign_default"
+  },
+  {
+    "id": "letter_w",
+    "gloss": "W",
+    "meaning": "Fingerspelled letter",
+    "category": "Fingerspelling",
+    "is_dynamic": false,
+    "is_fingerspelling": true,
+    "spoken_phrase": "W",
+    "icon_asset": "ic_sign_water"
+  },
+  {
+    "id": "letter_y",
+    "gloss": "Y",
+    "meaning": "Fingerspelled letter",
+    "category": "Fingerspelling",
+    "is_dynamic": false,
+    "is_fingerspelling": true,
+    "spoken_phrase": "Y",
+    "icon_asset": "ic_sign_love"
+  }
+]

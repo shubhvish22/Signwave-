@@ -1,0 +1,29 @@
+<resources>
+    <string name="app_name">SignWave</string>
+
+    <!-- Permissions & Camera States -->
+    <string name="camera_permission_title">Enable Camera for Sign Translation</string>
+    <string name="camera_permission_body">SignWave analyzes hand landmarks locally on your device to translate signs into speech—100% offline.</string>
+    <string name="camera_permission_cta">Grant Camera Access</string>
+    <string name="camera_permission_settings_cta">Open App Settings</string>
+    <string name="camera_unavailable_hint">Camera preview unavailable on this device</string>
+    <string name="focus_peek_active_hint">Focus Peek — Align hands</string>
+    <string name="camera_front_switched">Front camera</string>
+    <string name="camera_back_switched">Rear camera</string>
+
+    <!-- Voice Orb Accessibility & Status -->
+    <string name="orb_cd_listening">Voice orb listening. Single tap to replay, double tap to mute, long press to flip camera.</string>
+    <string name="orb_cd_detecting">Voice orb locking onto sign gesture.</string>
+    <string name="orb_cd_speaking">Voice orb speaking translation aloud.</string>
+    <string name="orb_cd_muted">Voice orb muted. Double tap to unmute, long press to flip camera.</string>
+
+    <!-- Message Bubble & Feedback -->
+    <string name="copied_to_clipboard">Copied translation</string>
+    <string name="transcript_cleared">Cleared</string>
+    <string name="voice_muted_toast">Voice muted</string>
+    <string name="voice_unmuted_toast">Voice active</string>
+    <string name="cd_translation_bubble">Translated message. Tap to copy, swipe horizontally to clear.</string>
+    <string name="cd_sign_capsule">Detected sign %1$s: %2$s</string>
+    <string name="cd_camera_backdrop">Live sign detection camera backdrop. Long press to peek clearly.</string>
+    <string name="cd_handshape_badge">Canonical handshape for %1$s</string>
+</resources>

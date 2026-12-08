@@ -1,0 +1,6 @@
+{
+  "name": "SignWave",
+  "description": "Offline-first real-time sign language camera translator with frosted glass HUD and spoken AI voice orb.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
