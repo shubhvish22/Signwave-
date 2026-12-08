@@ -28,7 +28,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -64,7 +63,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.Executor
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Layer 0: Full-screen live CameraX preview with frosted-glass blur (API 31+) or
@@ -116,19 +114,19 @@ fun CameraBackdropLayer(
         label = "camera_vignette_alpha"
     )
 
-    val boundCameraProvider = remember { arrayOfNulls<ProcessCameraProvider>(1) }
-    val boundImageAnalysis = remember { arrayOfNulls<ImageAnalysis>(1) }
-    val isDisposed = remember { AtomicBoolean(false) }
+    DisposableEffect(isFrontCamera, lifecycleOwner) {
+        var effectCancelled = false
+        var boundProvider: ProcessCameraProvider? = null
+        var boundAnalysis: ImageAnalysis? = null
 
-    LaunchedEffect(isFrontCamera, lifecycleOwner) {
         val providerFuture = ProcessCameraProvider.getInstance(context)
         providerFuture.addListener(
             {
-                if (isDisposed.get()) return@addListener
+                if (effectCancelled) return@addListener
                 try {
                     val cameraProvider = providerFuture.get()
-                    if (isDisposed.get()) return@addListener
-                    boundCameraProvider[0] = cameraProvider
+                    if (effectCancelled) return@addListener
+
                     val preferredSelector = if (isFrontCamera) {
                         CameraSelector.DEFAULT_FRONT_CAMERA
                     } else {
@@ -165,8 +163,6 @@ fun CameraBackdropLayer(
                             }
                         }
 
-                    boundImageAnalysis[0]?.clearAnalyzer()
-                    boundImageAnalysis[0] = imageAnalysis
                     cameraProvider.unbindAll()
                     cameraProvider.bindToLifecycle(
                         lifecycleOwner,
@@ -174,6 +170,8 @@ fun CameraBackdropLayer(
                         preview,
                         imageAnalysis
                     )
+                    boundProvider = cameraProvider
+                    boundAnalysis = imageAnalysis
                     onCameraAvailabilityChanged(false)
                 } catch (t: Throwable) {
                     Log.w("CameraBackdropLayer", "CameraX bind failed", t)
@@ -182,18 +180,13 @@ fun CameraBackdropLayer(
             },
             ContextCompat.getMainExecutor(context)
         )
-    }
 
-    DisposableEffect(Unit) {
-        isDisposed.set(false)
         onDispose {
-            isDisposed.set(true)
-            runCatching {
-                boundImageAnalysis[0]?.clearAnalyzer()
-                boundImageAnalysis[0] = null
-                boundCameraProvider[0]?.unbindAll()
-                boundCameraProvider[0] = null
-            }
+            effectCancelled = true
+            runCatching { boundAnalysis?.clearAnalyzer() }
+            boundAnalysis = null
+            runCatching { boundProvider?.unbindAll() }
+            boundProvider = null
         }
     }
 

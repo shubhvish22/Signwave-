@@ -42,90 +42,83 @@ class SignVoiceSpeaker(context: Context) : Closeable {
         val appContext = context.applicationContext
         val created = runCatching {
             TextToSpeech(appContext) { status ->
-                if (isClosed.get()) return@TextToSpeech
-                if (status == TextToSpeech.SUCCESS) {
-                    val engine = synchronized(engineLock) {
-                        if (isClosed.get()) return@TextToSpeech
-                        tts.also { current ->
-                            if (current == null) {
-                                initSucceededBeforeAssign.set(true)
-                            }
-                        }
-                    }
-                    if (engine != null) {
-                        configureEngine(engine)
-                    }
-                } else {
+                if (status != TextToSpeech.SUCCESS) {
                     Log.w(TAG, "TextToSpeech init failed with status=$status")
+                    return@TextToSpeech
+                }
+                synchronized(engineLock) {
+                    if (isClosed.get()) return@synchronized
+                    val engine = tts
+                    if (engine != null) {
+                        configureEngineLocked(engine)
+                    } else {
+                        initSucceededBeforeAssign.set(true)
+                    }
                 }
             }
         }.onFailure { err ->
             Log.w(TAG, "TextToSpeech unavailable on this device", err)
         }.getOrNull()
 
-        val shouldConfigure = synchronized(engineLock) {
+        synchronized(engineLock) {
             if (isClosed.get()) {
                 runCatching { created?.shutdown() }
-                false
             } else {
                 tts = created
-                created != null && initSucceededBeforeAssign.compareAndSet(true, false)
+                if (created != null && initSucceededBeforeAssign.compareAndSet(true, false)) {
+                    configureEngineLocked(created)
+                }
             }
-        }
-        if (shouldConfigure && created != null) {
-            configureEngine(created)
         }
     }
 
-    private fun configureEngine(engine: TextToSpeech) {
-        synchronized(engineLock) {
-            if (isClosed.get() || tts !== engine || !isConfigured.compareAndSet(false, true)) return
-            runCatching {
-                val langResult = engine.setLanguage(Locale.US)
-                if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    engine.setLanguage(Locale.getDefault())
-                }
-                engine.setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build()
-                )
-                engine.setSpeechRate(1.02f)
-                engine.setPitch(1.0f)
-                engine.setOnUtteranceProgressListener(
-                    object : UtteranceProgressListener() {
-                        override fun onStart(utteranceId: String?) {
-                            if (!isClosed.get() && !_isMuted.value) {
-                                _isSpeaking.value = true
-                            }
-                        }
-
-                        override fun onDone(utteranceId: String?) {
-                            _isSpeaking.value = false
-                        }
-
-                        override fun onStop(utteranceId: String?, interrupted: Boolean) {
-                            _isSpeaking.value = false
-                        }
-
-                        @Deprecated("Deprecated in Java")
-                        override fun onError(utteranceId: String?) {
-                            _isSpeaking.value = false
-                        }
-
-                        override fun onError(utteranceId: String?, errorCode: Int) {
-                            _isSpeaking.value = false
+    private fun configureEngineLocked(engine: TextToSpeech) {
+        if (isClosed.get() || tts !== engine || !isConfigured.compareAndSet(false, true)) return
+        runCatching {
+            val langResult = engine.setLanguage(Locale.US)
+            if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                engine.setLanguage(Locale.getDefault())
+            }
+            engine.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            engine.setSpeechRate(1.02f)
+            engine.setPitch(1.0f)
+            engine.setOnUtteranceProgressListener(
+                object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {
+                        if (!isClosed.get() && !_isMuted.value) {
+                            _isSpeaking.value = true
                         }
                     }
-                )
-                _isReady.value = true
-                Log.i(TAG, "Offline TextToSpeech ready.")
-            }.onFailure { err ->
-                Log.w(TAG, "Failed configuring TextToSpeech engine", err)
-                isConfigured.set(false)
-                _isReady.value = false
-            }
+
+                    override fun onDone(utteranceId: String?) {
+                        _isSpeaking.value = false
+                    }
+
+                    override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                        _isSpeaking.value = false
+                    }
+
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        _isSpeaking.value = false
+                    }
+
+                    override fun onError(utteranceId: String?, errorCode: Int) {
+                        _isSpeaking.value = false
+                    }
+                }
+            )
+            _isReady.value = true
+            Log.i(TAG, "Offline TextToSpeech ready.")
+        }.onFailure { err ->
+            Log.w(TAG, "Failed configuring TextToSpeech engine", err)
+            isConfigured.set(false)
+            _isReady.value = false
         }
     }
 
