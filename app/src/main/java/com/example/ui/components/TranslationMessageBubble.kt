@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -83,6 +84,7 @@ fun TranslationMessageBubble(
     val density = LocalDensity.current
     val dismissThresholdPx = with(density) { 84.dp.toPx() }
     val dragOffsetX = remember { Animatable(0f) }
+    val currentOnSwipeClear by rememberUpdatedState(onSwipeClear)
 
     val animatedConfidence by animateFloatAsState(
         targetValue = confidence.coerceIn(0f, 1f),
@@ -124,13 +126,13 @@ fun TranslationMessageBubble(
                 .background(GlassBubbleBackdrop)
                 .background(GlassBubbleFill)
                 .border(width = 1.dp, color = GlassBubbleBorder, shape = bubbleShape)
-                .pointerInput(transcript) {
+                .pointerInput(Unit) {
                     detectHorizontalDragGestures(
                         onDragEnd = {
                             scope.launch {
                                 if (abs(dragOffsetX.value) >= dismissThresholdPx) {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onSwipeClear()
+                                    currentOnSwipeClear()
                                     dragOffsetX.snapTo(0f)
                                 } else {
                                     dragOffsetX.animateTo(

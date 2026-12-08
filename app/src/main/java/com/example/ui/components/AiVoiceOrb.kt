@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -64,6 +65,9 @@ fun AiVoiceOrb(
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
+    val currentOnSingleTapReplay by rememberUpdatedState(onSingleTapReplay)
+    val currentOnDoubleTapToggleMute by rememberUpdatedState(onDoubleTapToggleMute)
+    val currentOnLongPressFlipCamera by rememberUpdatedState(onLongPressFlipCamera)
     val infiniteTransition = rememberInfiniteTransition(label = "voice_orb_motion")
 
     val idlePulse by infiniteTransition.animateFloat(
@@ -127,15 +131,15 @@ fun AiVoiceOrb(
                 detectTapGestures(
                     onTap = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSingleTapReplay()
+                        currentOnSingleTapReplay()
                     },
                     onDoubleTap = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onDoubleTapToggleMute()
+                        currentOnDoubleTapToggleMute()
                     },
                     onLongPress = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onLongPressFlipCamera()
+                        currentOnLongPressFlipCamera()
                     }
                 )
             }
