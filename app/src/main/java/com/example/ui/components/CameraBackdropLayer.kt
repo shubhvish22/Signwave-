@@ -63,7 +63,8 @@ import com.example.ui.theme.VignetteEdge
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Layer 0: Full-screen live CameraX preview with frosted-glass blur (API 31+) or
@@ -75,7 +76,7 @@ fun CameraBackdropLayer(
     isFrontCamera: Boolean,
     isFocusPeekActive: Boolean,
     cameraUnavailable: Boolean,
-    mlExecutor: ExecutorService,
+    analysisExecutor: Executor,
     onAnalyzeFrame: (ImageProxy) -> Unit,
     onFocusPeekChanged: (Boolean) -> Unit,
     onCameraAvailabilityChanged: (Boolean) -> Unit,
@@ -116,13 +117,16 @@ fun CameraBackdropLayer(
     )
 
     val boundCameraProvider = remember { arrayOfNulls<ProcessCameraProvider>(1) }
+    val isDisposed = remember { AtomicBoolean(false) }
 
     LaunchedEffect(isFrontCamera, lifecycleOwner) {
         val providerFuture = ProcessCameraProvider.getInstance(context)
         providerFuture.addListener(
             {
+                if (isDisposed.get()) return@addListener
                 try {
                     val cameraProvider = providerFuture.get()
+                    if (isDisposed.get()) return@addListener
                     boundCameraProvider[0] = cameraProvider
                     val preferredSelector = if (isFrontCamera) {
                         CameraSelector.DEFAULT_FRONT_CAMERA
@@ -155,10 +159,8 @@ fun CameraBackdropLayer(
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .build()
                         .also { analysis ->
-                            if (!mlExecutor.isShutdown) {
-                                analysis.setAnalyzer(mlExecutor) { imageProxy ->
-                                    onAnalyzeFrame(imageProxy)
-                                }
+                            analysis.setAnalyzer(analysisExecutor) { imageProxy ->
+                                onAnalyzeFrame(imageProxy)
                             }
                         }
 
@@ -180,7 +182,9 @@ fun CameraBackdropLayer(
     }
 
     DisposableEffect(Unit) {
+        isDisposed.set(false)
         onDispose {
+            isDisposed.set(true)
             runCatching {
                 boundCameraProvider[0]?.unbindAll()
                 boundCameraProvider[0] = null

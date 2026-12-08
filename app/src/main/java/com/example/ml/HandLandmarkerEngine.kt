@@ -14,6 +14,7 @@ import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult
 import java.io.Closeable
+import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -33,6 +34,18 @@ class HandLandmarkerEngine(
 
     val mlExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "SignWave-ML-Worker").apply { priority = Thread.NORM_PRIORITY }
+    }
+
+    /**
+     * Shutdown-safe Executor for CameraX ImageAnalysis that never throws RejectedExecutionException.
+     */
+    val safeAnalysisExecutor: Executor = Executor { command ->
+        if (isClosed.get() || mlExecutor.isShutdown) return@Executor
+        try {
+            mlExecutor.execute(command)
+        } catch (_: RejectedExecutionException) {
+            // Safely drop late camera frames arriving during shutdown
+        }
     }
 
     @Volatile

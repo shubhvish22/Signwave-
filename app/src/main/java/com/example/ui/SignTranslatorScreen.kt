@@ -131,7 +131,7 @@ fun SignTranslatorScreen(
             isFrontCamera = uiState.isFrontCamera,
             isFocusPeekActive = uiState.isFocusPeekActive,
             cameraUnavailable = uiState.cameraUnavailable,
-            mlExecutor = viewModel.handLandmarkerEngine.mlExecutor,
+            analysisExecutor = viewModel.handLandmarkerEngine.safeAnalysisExecutor,
             onAnalyzeFrame = viewModel::analyzeFrame,
             onFocusPeekChanged = viewModel::setFocusPeek,
             onCameraAvailabilityChanged = viewModel::setCameraUnavailable,
