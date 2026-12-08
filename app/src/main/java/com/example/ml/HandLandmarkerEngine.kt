@@ -48,8 +48,13 @@ class HandLandmarkerEngine(
     fun startAsync() {
         mlExecutor.execute {
             if (isClosed.get() || isInitialized.get()) return@execute
-            liteRtClassifier.initializeOnWorkerThread()
-            setupHandLandmarker()
+            runCatching {
+                liteRtClassifier.initializeOnWorkerThread()
+                setupHandLandmarker()
+            }.onFailure { err ->
+                Log.w(TAG, "ML pipeline initialization deferred/unavailable on this ABI", err)
+                onPipelineError(err.message ?: "Hand landmarker unavailable on this device ABI")
+            }
             isInitialized.set(true)
         }
     }

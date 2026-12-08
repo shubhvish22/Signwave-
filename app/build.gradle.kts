@@ -1,5 +1,4 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
-import java.net.URI
 
 plugins {
   alias(libs.plugins.android.application)
@@ -152,27 +151,4 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.tooling)
   // "ksp"(libs.androidx.room.compiler)
   // "ksp"(libs.moshi.kotlin.codegen)
-}
-
-tasks.register("downloadMediaPipeHandLandmarker") {
-  val outputFile = layout.projectDirectory.file("src/main/assets/hand_landmarker.task").asFile
-  onlyIf { !outputFile.exists() }
-  doLast {
-    runCatching {
-      outputFile.parentFile.mkdirs()
-      val url = URI.create(
-        "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
-      ).toURL()
-      url.openStream().use { input ->
-        outputFile.outputStream().use { output -> input.copyTo(output) }
-      }
-      logger.lifecycle("Bundled MediaPipe hand_landmarker.task (${outputFile.length()} bytes)")
-    }.onFailure { err ->
-      logger.warn("Skipped MediaPipe hand_landmarker.task download: ${err.message}")
-    }
-  }
-}
-
-tasks.named("preBuild").configure {
-  dependsOn("downloadMediaPipeHandLandmarker")
 }
