@@ -165,15 +165,40 @@ abstract class FetchMediaPipeModelTask : DefaultTask() {
   @TaskAction
   fun fetchModel() {
     val modelFile = outputDir.file("hand_landmarker.task").get().asFile
-    if (!modelFile.exists() || modelFile.length() == 0L) {
-      runCatching {
-        modelFile.parentFile.mkdirs()
-        URI.create(
-          "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
-        ).toURL().openStream().use { input ->
-          modelFile.outputStream().use { output -> input.copyTo(output) }
-        }
+    if (modelFile.exists() && modelFile.length() > 0L) return
+
+    modelFile.parentFile.mkdirs()
+    val tempFile = outputDir.file("hand_landmarker.task.tmp").get().asFile
+    runCatching {
+      val connection = (URI.create(
+        "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
+      ).toURL().openConnection() as java.net.HttpURLConnection).apply {
+        instanceFollowRedirects = true
+        connectTimeout = 10_000
+        readTimeout = 20_000
       }
+      val code = connection.responseCode
+      if (code !in 200..299) {
+        error("HTTP $code")
+      }
+      connection.inputStream.use { input ->
+        tempFile.outputStream().use { output -> input.copyTo(output) }
+      }
+      val bytes = tempFile.length()
+      if (bytes > 0L) {
+        if (modelFile.exists()) modelFile.delete()
+        if (!tempFile.renameTo(modelFile)) {
+          tempFile.copyTo(modelFile, overwrite = true)
+          tempFile.delete()
+        }
+        logger.lifecycle("Bundled MediaPipe hand_landmarker.task (${modelFile.length()} bytes)")
+      } else {
+        tempFile.delete()
+        logger.warn("MediaPipe hand_landmarker.task download was empty (0 bytes).")
+      }
+    }.onFailure { err ->
+      tempFile.delete()
+      logger.warn("MediaPipe hand_landmarker.task fetch failed; continuing without bundled model: ${err.message}")
     }
   }
 }
