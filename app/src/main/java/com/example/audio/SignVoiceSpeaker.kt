@@ -15,8 +15,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Low-latency offline TextToSpeech pipeline with UtteranceProgressListener callbacks
- * driving the animated AI Voice Orb state directly. Serializes engine configuration
- * and shutdown to prevent races with synchronous or delayed OnInitListener callbacks.
+ * driving the animated AI Voice Orb state directly. All engine lifecycle operations
+ * (init configuration, speak, stop, and shutdown) are serialized under [engineLock]
+ * to eliminate races with synchronous or delayed OnInitListener callbacks.
  */
 class SignVoiceSpeaker(context: Context) : Closeable {
 
@@ -25,6 +26,7 @@ class SignVoiceSpeaker(context: Context) : Closeable {
     @Volatile
     private var tts: TextToSpeech? = null
     private val isClosed = AtomicBoolean(false)
+    private val isConfigured = AtomicBoolean(false)
     private val initSucceededBeforeAssign = AtomicBoolean(false)
 
     private val _isSpeaking = MutableStateFlow(false)
@@ -77,7 +79,7 @@ class SignVoiceSpeaker(context: Context) : Closeable {
 
     private fun configureEngine(engine: TextToSpeech) {
         synchronized(engineLock) {
-            if (isClosed.get() || tts !== engine) return
+            if (isClosed.get() || tts !== engine || !isConfigured.compareAndSet(false, true)) return
             runCatching {
                 val langResult = engine.setLanguage(Locale.US)
                 if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
@@ -94,7 +96,9 @@ class SignVoiceSpeaker(context: Context) : Closeable {
                 engine.setOnUtteranceProgressListener(
                     object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) {
-                            _isSpeaking.value = true
+                            if (!isClosed.get() && !_isMuted.value) {
+                                _isSpeaking.value = true
+                            }
                         }
 
                         override fun onDone(utteranceId: String?) {
@@ -119,40 +123,45 @@ class SignVoiceSpeaker(context: Context) : Closeable {
                 Log.i(TAG, "Offline TextToSpeech ready.")
             }.onFailure { err ->
                 Log.w(TAG, "Failed configuring TextToSpeech engine", err)
+                isConfigured.set(false)
                 _isReady.value = false
             }
         }
     }
 
     fun speakDetectedSign(phrase: String) {
-        if (isClosed.get() || _isMuted.value || !_isReady.value) return
         val clean = phrase.trim()
         if (clean.isEmpty()) return
-        val utteranceId = "sign_${UUID.randomUUID()}"
-        runCatching {
-            val result = tts?.speak(clean, TextToSpeech.QUEUE_ADD, null, utteranceId)
-            if (result == TextToSpeech.ERROR) {
+        synchronized(engineLock) {
+            if (isClosed.get() || _isMuted.value || !_isReady.value) return
+            val utteranceId = "sign_${UUID.randomUUID()}"
+            runCatching {
+                val result = tts?.speak(clean, TextToSpeech.QUEUE_ADD, null, utteranceId)
+                if (result == TextToSpeech.ERROR) {
+                    _isSpeaking.value = false
+                }
+            }.onFailure { err ->
+                Log.w(TAG, "TTS speakDetectedSign failed", err)
                 _isSpeaking.value = false
             }
-        }.onFailure { err ->
-            Log.w(TAG, "TTS speakDetectedSign failed", err)
-            _isSpeaking.value = false
         }
     }
 
     fun replayImmediately(fullTranscript: String) {
-        if (isClosed.get() || _isMuted.value || !_isReady.value) return
         val clean = fullTranscript.trim()
         if (clean.isEmpty()) return
-        val utteranceId = "replay_${UUID.randomUUID()}"
-        runCatching {
-            val result = tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
-            if (result == TextToSpeech.ERROR) {
+        synchronized(engineLock) {
+            if (isClosed.get() || _isMuted.value || !_isReady.value) return
+            val utteranceId = "replay_${UUID.randomUUID()}"
+            runCatching {
+                val result = tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+                if (result == TextToSpeech.ERROR) {
+                    _isSpeaking.value = false
+                }
+            }.onFailure { err ->
+                Log.w(TAG, "TTS replayImmediately failed", err)
                 _isSpeaking.value = false
             }
-        }.onFailure { err ->
-            Log.w(TAG, "TTS replayImmediately failed", err)
-            _isSpeaking.value = false
         }
     }
 
@@ -166,21 +175,22 @@ class SignVoiceSpeaker(context: Context) : Closeable {
     }
 
     fun stop() {
-        runCatching { tts?.stop() }
-        _isSpeaking.value = false
+        synchronized(engineLock) {
+            runCatching { tts?.stop() }
+            _isSpeaking.value = false
+        }
     }
 
     override fun close() {
         if (!isClosed.compareAndSet(false, true)) return
-        val engine = synchronized(engineLock) {
-            val current = tts
+        synchronized(engineLock) {
+            val engine = tts
             tts = null
             _isSpeaking.value = false
             _isReady.value = false
-            current
+            runCatching { engine?.stop() }
+            runCatching { engine?.shutdown() }
         }
-        runCatching { engine?.stop() }
-        runCatching { engine?.shutdown() }
     }
 
     companion object {

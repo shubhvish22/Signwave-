@@ -117,6 +117,7 @@ fun CameraBackdropLayer(
     )
 
     val boundCameraProvider = remember { arrayOfNulls<ProcessCameraProvider>(1) }
+    val boundImageAnalysis = remember { arrayOfNulls<ImageAnalysis>(1) }
     val isDisposed = remember { AtomicBoolean(false) }
 
     LaunchedEffect(isFrontCamera, lifecycleOwner) {
@@ -164,6 +165,8 @@ fun CameraBackdropLayer(
                             }
                         }
 
+                    boundImageAnalysis[0]?.clearAnalyzer()
+                    boundImageAnalysis[0] = imageAnalysis
                     cameraProvider.unbindAll()
                     cameraProvider.bindToLifecycle(
                         lifecycleOwner,
@@ -186,6 +189,8 @@ fun CameraBackdropLayer(
         onDispose {
             isDisposed.set(true)
             runCatching {
+                boundImageAnalysis[0]?.clearAnalyzer()
+                boundImageAnalysis[0] = null
                 boundCameraProvider[0]?.unbindAll()
                 boundCameraProvider[0] = null
             }
