@@ -20,6 +20,7 @@ import com.example.ml.SignLanguageTranslator
 import com.example.ml.SignRecognitionEngine
 import com.example.ml.SignTranscriptToken
 import com.example.ml.TemporalStabilityFilter
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -112,6 +113,7 @@ class SignTranslatorViewModel internal constructor(
     private var toastJob: Job? = null
     private var playbackJob: Job? = null
     private val stateLock = Any()
+    private val safeScopeHandler = CoroutineExceptionHandler { _, _ -> }
 
     val handLandmarkerEngine: SignRecognitionEngine = recognitionEngineProvider(
         dictionary,
@@ -122,7 +124,7 @@ class SignTranslatorViewModel internal constructor(
         handLandmarkerEngine.startAsync()
 
         // Derive VoiceOrbState reactively from TTS speaking, mute, and stability lock-in progress
-        viewModelScope.launch {
+        viewModelScope.launch(safeScopeHandler) {
             combine(
                 speaker.isMuted,
                 speaker.isSpeaking,
@@ -140,7 +142,7 @@ class SignTranslatorViewModel internal constructor(
         }
 
         // Observe speech-to-sign microphone state
-        viewModelScope.launch {
+        viewModelScope.launch(safeScopeHandler) {
             combine(
                 speechInput.isListening,
                 speechInput.partialTranscript
@@ -157,7 +159,7 @@ class SignTranslatorViewModel internal constructor(
         }
 
         // Periodic inactivity ticker: auto-dismiss capsule (2.5s) & insert punctuation pause (3.5s)
-        viewModelScope.launch {
+        viewModelScope.launch(safeScopeHandler) {
             while (isActive) {
                 delay(TICK_INTERVAL_MS)
                 val now = clockMs()
@@ -371,7 +373,7 @@ class SignTranslatorViewModel internal constructor(
                 activePlaybackStep = startIndex
             )
         }
-        playbackJob = viewModelScope.launch {
+        playbackJob = viewModelScope.launch(safeScopeHandler) {
             var current = startIndex
             while (isActive && current < tokens.size) {
                 _uiState.update { it.copy(activePlaybackStep = current) }
@@ -427,7 +429,7 @@ class SignTranslatorViewModel internal constructor(
     private fun showToast(message: String) {
         toastJob?.cancel()
         _uiState.update { it.copy(ephemeralToast = message) }
-        toastJob = viewModelScope.launch {
+        toastJob = viewModelScope.launch(safeScopeHandler) {
             delay(TOAST_DURATION_MS)
             _uiState.update { it.copy(ephemeralToast = null) }
         }

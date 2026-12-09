@@ -229,17 +229,33 @@ fun SignTranslatorScreen(
         onReplyInputChange = viewModel::updateReplyInput,
         onSubmitReplyText = viewModel::submitReplyText,
         onToggleReplyListening = {
-            val hasMic = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.RECORD_AUDIO
-            ) == PackageManager.PERMISSION_GRANTED
-            if (hasMic) {
-                viewModel.toggleSpeechToSign(speechUnavailableText, speechErrorText)
+            val voiceIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(
+                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                )
+                putExtra(RecognizerIntent.EXTRA_PROMPT, speechListeningPrompt)
+            }
+            val canUseSystemVoice = runCatching {
+                voiceIntent.resolveActivity(context.packageManager) != null
+            }.getOrDefault(false)
+
+            if (canUseSystemVoice) {
+                runCatching { systemVoiceLauncher.launch(voiceIntent) }
+                    .onFailure { viewModel.notifyVoiceInputUnavailable(speechUnavailableText) }
             } else {
-                runCatching {
-                    audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                }.onFailure {
-                    viewModel.notifyMicPermissionDenied(micDeniedText)
+                val hasMic = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+                if (hasMic) {
+                    viewModel.toggleSpeechToSign(speechUnavailableText, speechErrorText)
+                } else {
+                    runCatching {
+                        audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }.onFailure {
+                        viewModel.notifyMicPermissionDenied(micDeniedText)
+                    }
                 }
             }
         },
