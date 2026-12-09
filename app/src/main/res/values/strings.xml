@@ -49,6 +49,7 @@
     <string name="reply_clear_cd">Clear sign transcript</string>
     <string name="reply_close_cd">Close reply panel</string>
     <string name="speech_unavailable_toast">Voice input unavailable on this device — type below instead</string>
+    <string name="speech_error_toast">Voice input paused — tap mic again or type below</string>
     <string name="mic_permission_denied_toast">Microphone permission denied — type your message instead</string>
     <string name="reply_quick_hello">Hello</string>
     <string name="reply_quick_thank_you">Thank you</string>

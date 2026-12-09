@@ -238,4 +238,21 @@ class TranslatorViewModelTest {
             assertTrue(viewModel.uiState.value.replyTokens.isEmpty())
         }
     }
+
+    @Test
+    fun replySheetPausesMlAnalysisAndStopsSpeakerThenResumesOnClose() = runTest(testDispatcher) {
+        runWithViewModel(clockProvider = { testScheduler.currentTime }) { viewModel ->
+            viewModel.openReplySheet()
+            runCurrent()
+
+            verify { mockSpeaker.stop() }
+            verify { mockEngine.isAnalysisPaused = true }
+
+            viewModel.closeReplySheet()
+            runCurrent()
+
+            verify { mockSpeechInput.stopListening() }
+            verify { mockEngine.isAnalysisPaused = false }
+        }
+    }
 }

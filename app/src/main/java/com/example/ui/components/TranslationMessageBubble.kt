@@ -202,7 +202,7 @@ fun TranslationMessageBubble(
                     }
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(fraction = animatedConfidence.coerceAtLeast(0.08f))
+                            .fillMaxWidth(fraction = animatedConfidence.coerceIn(0.08f, 1.0f))
                             .height(2.dp)
                             .clip(CircleShape)
                             .background(accentBrush)

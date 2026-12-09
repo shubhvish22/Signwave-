@@ -23,6 +23,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 interface SignRecognitionEngine : Closeable {
     val safeAnalysisExecutor: Executor
     var isFrontCamera: Boolean
+    var isAnalysisPaused: Boolean
 
     fun startAsync()
     fun analyzeImageProxy(imageProxy: ImageProxy)
@@ -65,11 +66,18 @@ class HandLandmarkerEngine(
 
     private val isClosed = AtomicBoolean(false)
     private val isInitialized = AtomicBoolean(false)
+    private val inFlightDetection = AtomicBoolean(false)
 
     @Volatile
     override var isFrontCamera: Boolean = true
 
+    @Volatile
+    override var isAnalysisPaused: Boolean = false
+
     private var lastFrameTimeMs: Long = 0L
+    private var lastAnalyzedUptimeMs: Long = 0L
+    @Volatile
+    private var lastDetectDispatchMs: Long = 0L
 
     override fun startAsync() {
         submitOnWorker {
@@ -110,10 +118,12 @@ class HandLandmarkerEngine(
                 .setMinHandPresenceConfidence(0.45f)
                 .setMinTrackingConfidence(0.45f)
                 .setResultListener { result, _ ->
+                    inFlightDetection.set(false)
                     // Marshal result processing onto mlExecutor to serialize LiteRT & kinematic state
                     submitOnWorker { handleMediaPipeResult(result) }
                 }
                 .setErrorListener { error ->
+                    inFlightDetection.set(false)
                     Log.e(TAG, "MediaPipe live stream error", error)
                 }
                 .build()
@@ -133,13 +143,28 @@ class HandLandmarkerEngine(
      */
     override fun analyzeImageProxy(imageProxy: ImageProxy) {
         try {
-            if (isClosed.get()) return
+            if (isClosed.get() || isAnalysisPaused) return
             val landmarker = handLandmarker ?: return
 
             val nowMs = SystemClock.uptimeMillis()
-            val frameTimeMs = if (nowMs > lastFrameTimeMs) nowMs else lastFrameTimeMs + 1L
-            lastFrameTimeMs = frameTimeMs
+            if ((nowMs - lastAnalyzedUptimeMs) < MIN_ANALYSIS_INTERVAL_MS) return
+
+            // Prevent MediaPipe native LIVE_STREAM buffer buildup when inference lags
+            if (!inFlightDetection.compareAndSet(false, true)) {
+                if ((nowMs - lastDetectDispatchMs) < IN_FLIGHT_TIMEOUT_MS) {
+                    return
+                }
+                // Recover cleanly if a previous native callback was dropped
+            }
+
+            lastAnalyzedUptimeMs = nowMs
+            lastDetectDispatchMs = nowMs
+
             val rawBitmap = imageProxy.toBitmap()
+            if (rawBitmap.width <= 0 || rawBitmap.height <= 0) {
+                inFlightDetection.set(false)
+                return
+            }
             val rotationDegrees = imageProxy.imageInfo.rotationDegrees
 
             val orientedBitmap = if (rotationDegrees != 0) {
@@ -159,9 +184,13 @@ class HandLandmarkerEngine(
                 rawBitmap
             }
 
+            val frameTimeMs = if (nowMs > lastFrameTimeMs) nowMs else lastFrameTimeMs + 1L
+            lastFrameTimeMs = frameTimeMs
+
             val mpImage: MPImage = BitmapImageBuilder(orientedBitmap).build()
             landmarker.detectAsync(mpImage, frameTimeMs)
         } catch (t: Throwable) {
+            inFlightDetection.set(false)
             Log.e(TAG, "Frame analysis error", t)
         } finally {
             runCatching { imageProxy.close() }
@@ -241,5 +270,7 @@ class HandLandmarkerEngine(
     companion object {
         private const val TAG = "HandLandmarkerEngine"
         const val HAND_LANDMARKER_ASSET = "hand_landmarker.task"
+        private const val MIN_ANALYSIS_INTERVAL_MS = 66L
+        private const val IN_FLIGHT_TIMEOUT_MS = 1_500L
     }
 }

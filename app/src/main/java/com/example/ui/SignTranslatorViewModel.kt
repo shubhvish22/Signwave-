@@ -22,8 +22,11 @@ import com.example.ml.SignTranscriptToken
 import com.example.ml.TemporalStabilityFilter
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
@@ -102,6 +105,9 @@ class SignTranslatorViewModel internal constructor(
     private val _lockInProgress = MutableStateFlow(0f)
     private val _uiState = MutableStateFlow(SignTranslatorUiState())
     val uiState: StateFlow<SignTranslatorUiState> = _uiState.asStateFlow()
+
+    private val _voicePromptRequests = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val voicePromptRequests: SharedFlow<String> = _voicePromptRequests.asSharedFlow()
 
     private var toastJob: Job? = null
     private var playbackJob: Job? = null
@@ -289,12 +295,21 @@ class SignTranslatorViewModel internal constructor(
     // Two-way Reply in Sign Language actions
 
     fun openReplySheet() {
+        speaker.stop()
+        handLandmarkerEngine.isAnalysisPaused = true
+        handLandmarkerEngine.resetMotionState()
+        synchronized(stateLock) {
+            stabilityFilter.reset()
+        }
+        _lockInProgress.value = 0f
         _uiState.update { it.copy(isReplySheetOpen = true) }
     }
 
     fun closeReplySheet() {
         stopPlayback()
         speechInput.stopListening()
+        handLandmarkerEngine.isAnalysisPaused = false
+        handLandmarkerEngine.resetMotionState()
         _uiState.update { it.copy(isReplySheetOpen = false) }
     }
 
@@ -372,21 +387,31 @@ class SignTranslatorViewModel internal constructor(
         }
     }
 
-    fun toggleSpeechToSign(unavailableMessage: String) {
+    fun toggleSpeechToSign(
+        unavailableMessage: String,
+        errorMessage: String = unavailableMessage
+    ) {
         if (_uiState.value.isListeningForReply) {
             speechInput.stopListening()
             return
         }
+        speaker.stop()
+        handLandmarkerEngine.isAnalysisPaused = true
         speechInput.startListening(
             onFinalTranscript = { spoken ->
                 submitReplyText(spoken)
             },
             onFailure = { reason ->
-                if (reason == SpeechFailureReason.UNAVAILABLE) {
-                    showToast(unavailableMessage)
+                when (reason) {
+                    SpeechFailureReason.UNAVAILABLE -> _voicePromptRequests.tryEmit(unavailableMessage)
+                    SpeechFailureReason.ERROR -> showToast(errorMessage)
                 }
             }
         )
+    }
+
+    fun notifyVoiceInputUnavailable(message: String) {
+        showToast(message)
     }
 
     fun notifyMicPermissionDenied(message: String) {

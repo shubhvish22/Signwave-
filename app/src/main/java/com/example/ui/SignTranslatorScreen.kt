@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -8,6 +9,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
+import android.speech.RecognizerIntent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.ImageProxy
@@ -45,10 +48,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +72,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
@@ -100,7 +108,7 @@ fun SignTranslatorScreen(
             ) == PackageManager.PERMISSION_GRANTED
         )
     }
-    var permissionRequestedOnce by remember { mutableStateOf(false) }
+    var permissionRequestedOnce by rememberSaveable { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -109,14 +117,63 @@ fun SignTranslatorScreen(
         permissionRequestedOnce = true
     }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasCameraPermission = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.CAMERA
+                ) == PackageManager.PERMISSION_GRANTED
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val speechUnavailableText = stringResource(R.string.speech_unavailable_toast)
+    val speechErrorText = stringResource(R.string.speech_error_toast)
+    val speechListeningPrompt = stringResource(R.string.reply_listening_hint)
     val micDeniedText = stringResource(R.string.mic_permission_denied_toast)
+
+    val systemVoiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            val spoken = matches?.firstOrNull()?.trim().orEmpty()
+            if (spoken.isNotEmpty()) {
+                viewModel.submitReplyText(spoken)
+            }
+        }
+    }
+
+    LaunchedEffect(viewModel, context, speechListeningPrompt, speechUnavailableText) {
+        viewModel.voicePromptRequests.collect { fallbackMessage ->
+            val voiceIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(
+                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                )
+                putExtra(RecognizerIntent.EXTRA_PROMPT, speechListeningPrompt)
+            }
+            val canResolve = runCatching {
+                voiceIntent.resolveActivity(context.packageManager) != null
+            }.getOrDefault(false)
+            if (canResolve) {
+                runCatching { systemVoiceLauncher.launch(voiceIntent) }
+                    .onFailure { viewModel.notifyVoiceInputUnavailable(fallbackMessage) }
+            } else {
+                viewModel.notifyVoiceInputUnavailable(fallbackMessage)
+            }
+        }
+    }
 
     val audioPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            viewModel.toggleSpeechToSign(speechUnavailableText)
+            viewModel.toggleSpeechToSign(speechUnavailableText, speechErrorText)
         } else {
             viewModel.notifyMicPermissionDenied(micDeniedText)
         }
@@ -124,7 +181,7 @@ fun SignTranslatorScreen(
 
     LaunchedEffect(Unit) {
         if (!hasCameraPermission) {
-            permissionLauncher.launch(Manifest.permission.CAMERA)
+            runCatching { permissionLauncher.launch(Manifest.permission.CAMERA) }
         }
     }
 
@@ -177,21 +234,29 @@ fun SignTranslatorScreen(
                 Manifest.permission.RECORD_AUDIO
             ) == PackageManager.PERMISSION_GRANTED
             if (hasMic) {
-                viewModel.toggleSpeechToSign(speechUnavailableText)
+                viewModel.toggleSpeechToSign(speechUnavailableText, speechErrorText)
             } else {
-                audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                runCatching {
+                    audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }.onFailure {
+                    viewModel.notifyMicPermissionDenied(micDeniedText)
+                }
             }
         },
         onToggleReplyPlayback = viewModel::toggleReplyPlayback,
         onSelectReplyStep = viewModel::selectPlaybackStep,
         onClearReplyTranscript = viewModel::clearReplyTranscript,
-        onRequestPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+        onRequestPermission = {
+            runCatching { permissionLauncher.launch(Manifest.permission.CAMERA) }
+        },
         onOpenSettings = {
-            val intent = Intent(
-                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.fromParts("package", context.packageName, null)
-            )
-            context.startActivity(intent)
+            runCatching {
+                val intent = Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", context.packageName, null)
+                )
+                context.startActivity(intent)
+            }
         }
     )
 }
@@ -225,6 +290,10 @@ fun SignTranslatorContent(
     onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    BackHandler(enabled = uiState.isReplySheetOpen) {
+        onCloseReplySheet()
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
