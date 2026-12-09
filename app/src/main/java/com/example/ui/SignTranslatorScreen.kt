@@ -15,11 +15,15 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -29,12 +33,15 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,9 +53,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -135,6 +148,7 @@ fun SignTranslatorScreen(
             onAnalyzeFrame = viewModel::analyzeFrame,
             onFocusPeekChanged = viewModel::setFocusPeek,
             onCameraAvailabilityChanged = viewModel::setCameraUnavailable,
+            onActualCameraFacing = viewModel::syncActualCameraFacing,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -172,7 +186,7 @@ fun SignTranslatorScreen(
             }
         }
 
-        // Layer 2 & Layer 3 (Bottom Center Stack): Translation Bubble directly above AI Voice Orb
+        // Layer 2 & Layer 3 (Bottom Center Stack): Translation Bubble directly above AI Voice Orb + Camera Flip Pill
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -195,18 +209,87 @@ fun SignTranslatorScreen(
                 }
             )
 
-            // Layer 3: Interactive AI Voice Circle
-            AiVoiceOrb(
-                orbState = uiState.orbState,
-                onSingleTapReplay = viewModel::replayTranscript,
-                onDoubleTapToggleMute = {
-                    viewModel.toggleVoiceMute(mutedText, unmutedText)
-                },
-                onLongPressFlipCamera = {
-                    viewModel.toggleCameraFacing(frontCameraText, backCameraText)
+            // Layer 3: Interactive AI Voice Circle + Rear/Front Camera Mode Pill
+            Box(
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                AiVoiceOrb(
+                    orbState = uiState.orbState,
+                    onSingleTapReplay = viewModel::replayTranscript,
+                    onDoubleTapToggleMute = {
+                        viewModel.toggleVoiceMute(mutedText, unmutedText)
+                    },
+                    onLongPressFlipCamera = {
+                        viewModel.toggleCameraFacing(frontCameraText, backCameraText)
+                    },
+                    modifier = Modifier.align(Alignment.Center)
+                )
+
+                CameraFacingTogglePill(
+                    isFrontCamera = uiState.isFrontCamera,
+                    onToggle = {
+                        viewModel.toggleCameraFacing(frontCameraText, backCameraText)
+                    },
+                    modifier = Modifier.align(Alignment.CenterEnd)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CameraFacingTogglePill(
+    isFrontCamera: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptics = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val label = stringResource(if (isFrontCamera) R.string.camera_mode_front else R.string.camera_mode_rear)
+    val cd = stringResource(if (isFrontCamera) R.string.cd_switch_camera_front else R.string.cd_switch_camera_rear)
+    val dotColor = if (isFrontCamera) AuroraIndigo else AuroraCyan
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clip(CircleShape)
+            .background(GlassBubbleBackdrop)
+            .background(GlassCapsuleFill)
+            .border(1.dp, GlassCapsuleBorder, CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(color = AuroraCyan.copy(alpha = 0.28f)),
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onToggle()
                 }
             )
-        }
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("camera_facing_toggle_pill")
+            .semantics {
+                contentDescription = cd
+                role = Role.Button
+            }
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(dotColor)
+        )
+        Icon(
+            imageVector = Icons.Rounded.Cameraswitch,
+            contentDescription = null,
+            tint = GlassTextPrimary,
+            modifier = Modifier.size(18.dp)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = GlassTextPrimary
+        )
     }
 }
 

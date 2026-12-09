@@ -211,6 +211,18 @@ class SignTranslatorViewModel(application: Application) : AndroidViewModel(appli
         _uiState.update { it.copy(cameraUnavailable = unavailable) }
     }
 
+    fun syncActualCameraFacing(actualIsFront: Boolean) {
+        if (_uiState.value.isFrontCamera != actualIsFront) {
+            handLandmarkerEngine.isFrontCamera = actualIsFront
+            handLandmarkerEngine.resetMotionState()
+            synchronized(stateLock) {
+                stabilityFilter.reset()
+            }
+            _lockInProgress.value = 0f
+            _uiState.update { it.copy(isFrontCamera = actualIsFront) }
+        }
+    }
+
     private fun showToast(message: String) {
         toastJob?.cancel()
         _uiState.update { it.copy(ephemeralToast = message) }

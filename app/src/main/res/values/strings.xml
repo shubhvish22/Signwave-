@@ -8,8 +8,12 @@
     <string name="camera_permission_settings_cta">Open App Settings</string>
     <string name="camera_unavailable_hint">Camera preview unavailable on this device</string>
     <string name="focus_peek_active_hint">Focus Peek — Align hands</string>
-    <string name="camera_front_switched">Front camera</string>
-    <string name="camera_back_switched">Rear camera</string>
+    <string name="camera_front_switched">Front camera — Facing you</string>
+    <string name="camera_back_switched">Rear camera — Point at signer</string>
+    <string name="camera_mode_front">Front</string>
+    <string name="camera_mode_rear">Rear</string>
+    <string name="cd_switch_camera_front">Using front camera. Tap to switch to rear camera for someone in front of you.</string>
+    <string name="cd_switch_camera_rear">Using rear camera for someone in front of you. Tap to switch to front camera.</string>
 
     <!-- Voice Orb Accessibility & Status -->
     <string name="orb_cd_listening">Voice orb listening. Single tap to replay, double tap to mute, long press to flip camera.</string>

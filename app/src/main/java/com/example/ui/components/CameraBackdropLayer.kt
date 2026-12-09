@@ -79,6 +79,7 @@ fun CameraBackdropLayer(
     onAnalyzeFrame: (ImageProxy) -> Unit,
     onFocusPeekChanged: (Boolean) -> Unit,
     onCameraAvailabilityChanged: (Boolean) -> Unit,
+    onActualCameraFacing: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -88,6 +89,7 @@ fun CameraBackdropLayer(
     val currentOnAnalyzeFrame by rememberUpdatedState(onAnalyzeFrame)
     val currentOnFocusPeekChanged by rememberUpdatedState(onFocusPeekChanged)
     val currentOnCameraAvailabilityChanged by rememberUpdatedState(onCameraAvailabilityChanged)
+    val currentOnActualCameraFacing by rememberUpdatedState(onActualCameraFacing)
 
     val previewView = remember {
         PreviewView(context).apply {
@@ -142,16 +144,18 @@ fun CameraBackdropLayer(
                         CameraSelector.DEFAULT_FRONT_CAMERA
                     }
 
-                    val activeSelector = when {
-                        cameraProvider.hasCamera(preferredSelector) -> preferredSelector
-                        cameraProvider.hasCamera(fallbackSelector) -> fallbackSelector
+                    val activePair = when {
+                        cameraProvider.hasCamera(preferredSelector) -> preferredSelector to isFrontCamera
+                        cameraProvider.hasCamera(fallbackSelector) -> fallbackSelector to !isFrontCamera
                         else -> null
                     }
 
-                    if (activeSelector == null) {
+                    if (activePair == null) {
                         currentOnCameraAvailabilityChanged(true)
                         return@addListener
                     }
+
+                    val (activeSelector, actualIsFront) = activePair
 
                     val preview = Preview.Builder().build().also {
                         it.surfaceProvider = previewView.surfaceProvider
@@ -176,6 +180,7 @@ fun CameraBackdropLayer(
                     )
                     boundProvider = cameraProvider
                     boundAnalysis = imageAnalysis
+                    currentOnActualCameraFacing(actualIsFront)
                     currentOnCameraAvailabilityChanged(false)
                 } catch (t: Throwable) {
                     Log.w("CameraBackdropLayer", "CameraX bind failed", t)
