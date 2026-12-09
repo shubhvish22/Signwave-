@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.SignDefinition
+import com.example.data.SignDictionaryRepository
 import com.example.ui.ActiveSignBanner
 import com.example.ui.theme.AuroraCyan
 import com.example.ui.theme.AuroraIndigo
@@ -163,26 +164,10 @@ private fun SignHandshapeBadge(
             )
         } else {
             Image(
-                painter = painterResource(id = resolveHandshapeDrawable(sign.iconAsset)),
+                painter = painterResource(id = SignDictionaryRepository.resolveHandshapeDrawable(sign.iconAsset)),
                 contentDescription = badgeCd,
                 modifier = Modifier.size(22.dp)
             )
         }
     }
-}
-
-@DrawableRes
-private fun resolveHandshapeDrawable(assetName: String): Int = when (assetName) {
-    "ic_sign_hello" -> R.drawable.ic_sign_hello
-    "ic_sign_thank_you" -> R.drawable.ic_sign_thank_you
-    "ic_sign_help" -> R.drawable.ic_sign_help
-    "ic_sign_water" -> R.drawable.ic_sign_water
-    "ic_sign_love" -> R.drawable.ic_sign_love
-    "ic_sign_yes" -> R.drawable.ic_sign_yes
-    "ic_sign_no" -> R.drawable.ic_sign_no
-    "ic_sign_stop" -> R.drawable.ic_sign_stop
-    "ic_sign_good" -> R.drawable.ic_sign_good
-    "ic_sign_ok" -> R.drawable.ic_sign_ok
-    "ic_sign_please" -> R.drawable.ic_sign_please
-    else -> R.drawable.ic_sign_default
 }

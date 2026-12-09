@@ -6,12 +6,14 @@ import androidx.camera.core.ImageProxy
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.audio.SignVoiceSpeaker
+import com.example.audio.VoiceSpeaker
 import com.example.data.SignDefinition
 import com.example.data.SignDictionaryRepository
 import com.example.ml.HandLandmarkerEngine
 import com.example.ml.NormalizedHandFrame
 import com.example.ml.PhraseAssembler
 import com.example.ml.RawSignPrediction
+import com.example.ml.SignRecognitionEngine
 import com.example.ml.TemporalStabilityFilter
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -48,12 +50,35 @@ data class SignTranslatorUiState(
     val cameraUnavailable: Boolean = false
 )
 
-class SignTranslatorViewModel(application: Application) : AndroidViewModel(application) {
+class SignTranslatorViewModel internal constructor(
+    application: Application,
+    private val dictionary: SignDictionaryRepository,
+    private val speaker: VoiceSpeaker,
+    private val stabilityFilter: TemporalStabilityFilter,
+    private val phraseAssembler: PhraseAssembler,
+    private val clockMs: () -> Long,
+    recognitionEngineProvider: (
+        SignDictionaryRepository,
+        (NormalizedHandFrame, RawSignPrediction?) -> Unit
+    ) -> SignRecognitionEngine
+) : AndroidViewModel(application) {
 
-    private val dictionary: SignDictionaryRepository = SignDictionaryRepository.loadFromAssets(application)
-    private val stabilityFilter = TemporalStabilityFilter()
-    private val phraseAssembler = PhraseAssembler()
-    private val speaker = SignVoiceSpeaker(application)
+    constructor(application: Application) : this(
+        application = application,
+        dictionary = SignDictionaryRepository.loadFromAssets(application),
+        speaker = SignVoiceSpeaker(application),
+        stabilityFilter = TemporalStabilityFilter(),
+        phraseAssembler = PhraseAssembler(),
+        clockMs = { SystemClock.uptimeMillis() },
+        recognitionEngineProvider = { dict, onRecognized ->
+            HandLandmarkerEngine(
+                context = application,
+                classLabels = dict.getAll().map { it.id },
+                onFrameRecognized = onRecognized,
+                onPipelineError = { /* Gracefully allow camera preview to remain active */ }
+            )
+        }
+    )
 
     private val _lockInProgress = MutableStateFlow(0f)
     private val _uiState = MutableStateFlow(SignTranslatorUiState())
@@ -62,11 +87,9 @@ class SignTranslatorViewModel(application: Application) : AndroidViewModel(appli
     private var toastJob: Job? = null
     private val stateLock = Any()
 
-    val handLandmarkerEngine: HandLandmarkerEngine = HandLandmarkerEngine(
-        context = application,
-        classLabels = dictionary.getAll().map { it.id },
-        onFrameRecognized = ::handleRecognizedFrame,
-        onPipelineError = { /* Gracefully allow camera preview to remain active */ }
+    val handLandmarkerEngine: SignRecognitionEngine = recognitionEngineProvider(
+        dictionary,
+        ::handleRecognizedFrame
     )
 
     init {
@@ -94,7 +117,7 @@ class SignTranslatorViewModel(application: Application) : AndroidViewModel(appli
         viewModelScope.launch {
             while (isActive) {
                 delay(TICK_INTERVAL_MS)
-                val now = SystemClock.uptimeMillis()
+                val now = clockMs()
 
                 val currentBanner = _uiState.value.activeSign
                 if (currentBanner != null && (now - currentBanner.detectedAtMs) >= CAPSULE_TIMEOUT_MS) {
@@ -117,7 +140,7 @@ class SignTranslatorViewModel(application: Application) : AndroidViewModel(appli
         handLandmarkerEngine.analyzeImageProxy(imageProxy)
     }
 
-    private fun handleRecognizedFrame(frame: NormalizedHandFrame, prediction: RawSignPrediction?) {
+    internal fun handleRecognizedFrame(frame: NormalizedHandFrame, prediction: RawSignPrediction?) {
         val handCount = frame.hands.size
         val stabilityUpdate = synchronized(stateLock) {
             stabilityFilter.process(prediction, frame.timestampMs)

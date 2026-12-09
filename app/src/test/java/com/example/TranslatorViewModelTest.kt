@@ -1,0 +1,210 @@
+package com.example
+
+import android.app.Application
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import app.cash.turbine.test
+import com.example.audio.VoiceSpeaker
+import com.example.data.SignDefinition
+import com.example.data.SignDictionaryRepository
+import com.example.ml.HandPoint3D
+import com.example.ml.NormalizedHand
+import com.example.ml.NormalizedHandFrame
+import com.example.ml.PhraseAssembler
+import com.example.ml.RawSignPrediction
+import com.example.ml.SignRecognitionEngine
+import com.example.ml.TemporalStabilityFilter
+import com.example.ui.SignTranslatorViewModel
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class TranslatorViewModelTest {
+
+    private val testDispatcher = StandardTestDispatcher()
+
+    private val testDictionary = SignDictionaryRepository(
+        listOf(
+            SignDefinition("letter_h", "H", "Fingerspelled letter", "Fingerspelling", false, true, "H", "ic_sign_default"),
+            SignDefinition("letter_i", "I", "Fingerspelled letter", "Fingerspelling", false, true, "I", "ic_sign_default"),
+            SignDefinition("sign_thank_you", "THANK YOU", "Polite gratitude", "Greetings", true, false, "THANK YOU", "ic_sign_thank_you"),
+            SignDefinition("sign_help", "HELP", "Urgent assistance", "Essentials", true, false, "HELP", "ic_sign_help")
+        )
+    )
+
+    private lateinit var mockApplication: Application
+    private lateinit var mockSpeaker: VoiceSpeaker
+    private lateinit var mockEngine: SignRecognitionEngine
+
+    @Before
+    fun setup() {
+        Dispatchers.setMain(testDispatcher)
+        mockApplication = mockk(relaxed = true)
+        mockSpeaker = mockk(relaxed = true) {
+            every { isMuted } returns MutableStateFlow(false)
+            every { isSpeaking } returns MutableStateFlow(false)
+            every { isReady } returns MutableStateFlow(true)
+            every { toggleMute() } returns true
+        }
+        mockEngine = mockk(relaxed = true)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    private suspend fun runWithViewModel(
+        clockProvider: () -> Long,
+        block: suspend (SignTranslatorViewModel) -> Unit
+    ) {
+        val store = ViewModelStore()
+        val factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                return SignTranslatorViewModel(
+                    application = mockApplication,
+                    dictionary = testDictionary,
+                    speaker = mockSpeaker,
+                    stabilityFilter = TemporalStabilityFilter(
+                        confidenceThreshold = 0.82f,
+                        staticFramesRequired = 6,
+                        dynamicWindowFrames = 18,
+                        dynamicConsensusRatio = 0.65f,
+                        cooldownMs = 2_000L
+                    ),
+                    phraseAssembler = PhraseAssembler(punctuationPauseMs = 3_500L),
+                    clockMs = clockProvider,
+                    recognitionEngineProvider = { _, _ -> mockEngine }
+                ) as T
+            }
+        }
+        val viewModel = ViewModelProvider(store, factory)[SignTranslatorViewModel::class.java]
+        try {
+            block(viewModel)
+        } finally {
+            store.clear()
+        }
+    }
+
+    private fun dummyHandFrame(timestampMs: Long): NormalizedHandFrame {
+        val dummyHand = NormalizedHand(
+            landmarks = List(21) { HandPoint3D(0f, 0f, 0f) },
+            wristAnchorX = 0.5f,
+            wristAnchorY = 0.5f,
+            palmScale = 0.2f
+        )
+        return NormalizedHandFrame(
+            hands = listOf(dummyHand),
+            timestampMs = timestampMs,
+            isFrontCamera = true
+        )
+    }
+
+    private fun emitStaticSign(viewModel: SignTranslatorViewModel, signId: String, commitTimeMs: Long) {
+        for (i in 5 downTo 0) {
+            val t = commitTimeMs - i * 33L
+            viewModel.handleRecognizedFrame(
+                dummyHandFrame(t),
+                RawSignPrediction(signId = signId, confidence = 0.92f, isDynamic = false)
+            )
+        }
+    }
+
+    @Test
+    fun fingerspellingConcatenatesWithoutSpacesAndWholeWordsAppendWithSpaces() = runTest(testDispatcher) {
+        runWithViewModel(clockProvider = { testScheduler.currentTime }) { viewModel ->
+            viewModel.uiState
+                .map { it.transcript }
+                .distinctUntilChanged()
+                .test {
+                    assertEquals("", awaitItem())
+
+                    // Fingerspell H + I -> "HI"
+                    emitStaticSign(viewModel, "letter_h", 200L)
+                    assertEquals("H", awaitItem())
+
+                    emitStaticSign(viewModel, "letter_i", 500L)
+                    assertEquals("HI", awaitItem())
+
+                    // Whole-word THANK YOU + HELP append with spaces
+                    emitStaticSign(viewModel, "sign_thank_you", 800L)
+                    assertEquals("HI thank you", awaitItem())
+
+                    emitStaticSign(viewModel, "sign_help", 1_100L)
+                    assertEquals("HI thank you help", awaitItem())
+
+                    verify(exactly = 1) { mockSpeaker.speakDetectedSign("H") }
+                    verify(exactly = 1) { mockSpeaker.speakDetectedSign("I") }
+                    verify(exactly = 1) { mockSpeaker.speakDetectedSign("THANK YOU") }
+                    verify(exactly = 1) { mockSpeaker.speakDetectedSign("HELP") }
+
+                    cancelAndIgnoreRemainingEvents()
+                }
+        }
+    }
+
+    @Test
+    fun topCapsuleAutoDismissesAfter2500msWhilePreservingBottomTranscript() = runTest(testDispatcher) {
+        runWithViewModel(clockProvider = { testScheduler.currentTime }) { viewModel ->
+            // Align virtual clock with the 250ms ticker boundary
+            advanceTimeBy(250L)
+            runCurrent()
+            emitStaticSign(viewModel, "sign_help", commitTimeMs = testScheduler.currentTime)
+            runCurrent()
+
+            val activeState = viewModel.uiState.value
+            assertNotNull(activeState.activeSign)
+            assertEquals("HELP", activeState.activeSign?.sign?.gloss)
+            assertEquals("HELP", activeState.transcript)
+
+            // Advance virtual test clock by 2500ms so the inactivity ticker auto-dismisses capsule
+            advanceTimeBy(2_500L)
+            runCurrent()
+
+            val dismissedState = viewModel.uiState.value
+            assertNull("Top capsule must auto-dismiss after 2.5s", dismissedState.activeSign)
+            assertEquals("Bottom transcript must remain preserved", "HELP", dismissedState.transcript)
+        }
+    }
+
+    @Test
+    fun clearTranscriptResetsTextActiveBannerAndPhraseSpacingState() = runTest(testDispatcher) {
+        runWithViewModel(clockProvider = { testScheduler.currentTime }) { viewModel ->
+            emitStaticSign(viewModel, "letter_h", 200L)
+            runCurrent()
+            assertEquals("H", viewModel.uiState.value.transcript)
+
+            viewModel.clearTranscript("Cleared")
+            runCurrent()
+
+            assertEquals("", viewModel.uiState.value.transcript)
+            assertNull(viewModel.uiState.value.activeSign)
+            verify { mockSpeaker.stop() }
+
+            // Next word starts cleanly as a new sentence with no leftover spacing
+            emitStaticSign(viewModel, "sign_help", 500L)
+            runCurrent()
+            assertEquals("HELP", viewModel.uiState.value.transcript)
+        }
+    }
+}

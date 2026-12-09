@@ -10,6 +10,7 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.ImageProxy
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -80,6 +81,7 @@ import com.example.ui.theme.GlassCapsuleFill
 import com.example.ui.theme.GlassTextPrimary
 import com.example.ui.theme.GlassTextSecondary
 import com.example.ui.theme.ObsidianBackdrop
+import java.util.concurrent.Executor
 
 @Composable
 fun SignTranslatorScreen(
@@ -120,8 +122,69 @@ fun SignTranslatorScreen(
     val rearUnavailableText = stringResource(R.string.camera_rear_unavailable)
     val frontUnavailableText = stringResource(R.string.camera_front_unavailable)
 
+    SignTranslatorContent(
+        uiState = uiState,
+        hasCameraPermission = hasCameraPermission,
+        permissionRequestedOnce = permissionRequestedOnce,
+        analysisExecutor = viewModel.handLandmarkerEngine.safeAnalysisExecutor,
+        onAnalyzeFrame = viewModel::analyzeFrame,
+        onFocusPeekChanged = viewModel::setFocusPeek,
+        onCameraAvailabilityChanged = viewModel::setCameraUnavailable,
+        onActualCameraFacing = { actualIsFront, fellBackFromRequested ->
+            val fallbackNotice = if (fellBackFromRequested) {
+                if (actualIsFront) rearUnavailableText else frontUnavailableText
+            } else {
+                null
+            }
+            viewModel.syncActualCameraFacing(actualIsFront, fallbackNotice)
+        },
+        onTapCopy = { text ->
+            copyToClipboard(context, text)
+            viewModel.notifyCopied(copiedText)
+        },
+        onSwipeClear = {
+            viewModel.clearTranscript(clearedText)
+        },
+        onSingleTapReplay = viewModel::replayTranscript,
+        onDoubleTapToggleMute = {
+            viewModel.toggleVoiceMute(mutedText, unmutedText)
+        },
+        onToggleCameraFacing = {
+            viewModel.toggleCameraFacing(frontCameraText, backCameraText)
+        },
+        onRequestPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+        onOpenSettings = {
+            val intent = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", context.packageName, null)
+            )
+            context.startActivity(intent)
+        }
+    )
+}
+
+@Composable
+fun SignTranslatorContent(
+    uiState: SignTranslatorUiState,
+    hasCameraPermission: Boolean,
+    permissionRequestedOnce: Boolean = false,
+    enableLiveCamera: Boolean = true,
+    analysisExecutor: Executor = Executor { it.run() },
+    onAnalyzeFrame: (ImageProxy) -> Unit = { it.close() },
+    onFocusPeekChanged: (Boolean) -> Unit = {},
+    onCameraAvailabilityChanged: (Boolean) -> Unit = {},
+    onActualCameraFacing: (actualIsFront: Boolean, fellBackFromRequested: Boolean) -> Unit = { _, _ -> },
+    onTapCopy: (String) -> Unit = {},
+    onSwipeClear: () -> Unit = {},
+    onSingleTapReplay: () -> Unit = {},
+    onDoubleTapToggleMute: () -> Unit = {},
+    onToggleCameraFacing: () -> Unit = {},
+    onRequestPermission: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .background(ObsidianBackdrop)
             .testTag("sign_translator_root")
@@ -129,14 +192,8 @@ fun SignTranslatorScreen(
         if (!hasCameraPermission) {
             CameraPermissionOverlay(
                 permanentlyDeniedHint = permissionRequestedOnce,
-                onRequestPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
-                onOpenSettings = {
-                    val intent = Intent(
-                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.fromParts("package", context.packageName, null)
-                    )
-                    context.startActivity(intent)
-                }
+                onRequestPermission = onRequestPermission,
+                onOpenSettings = onOpenSettings
             )
             return@Box
         }
@@ -146,18 +203,12 @@ fun SignTranslatorScreen(
             isFrontCamera = uiState.isFrontCamera,
             isFocusPeekActive = uiState.isFocusPeekActive,
             cameraUnavailable = uiState.cameraUnavailable,
-            analysisExecutor = viewModel.handLandmarkerEngine.safeAnalysisExecutor,
-            onAnalyzeFrame = viewModel::analyzeFrame,
-            onFocusPeekChanged = viewModel::setFocusPeek,
-            onCameraAvailabilityChanged = viewModel::setCameraUnavailable,
-            onActualCameraFacing = { actualIsFront, fellBackFromRequested ->
-                val fallbackNotice = if (fellBackFromRequested) {
-                    if (actualIsFront) rearUnavailableText else frontUnavailableText
-                } else {
-                    null
-                }
-                viewModel.syncActualCameraFacing(actualIsFront, fallbackNotice)
-            },
+            analysisExecutor = analysisExecutor,
+            onAnalyzeFrame = onAnalyzeFrame,
+            onFocusPeekChanged = onFocusPeekChanged,
+            onCameraAvailabilityChanged = onCameraAvailabilityChanged,
+            onActualCameraFacing = onActualCameraFacing,
+            enableLiveCamera = enableLiveCamera,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -209,13 +260,8 @@ fun SignTranslatorScreen(
             TranslationMessageBubble(
                 transcript = uiState.transcript,
                 confidence = uiState.lastConfidence,
-                onTapCopy = { text ->
-                    copyToClipboard(context, text)
-                    viewModel.notifyCopied(copiedText)
-                },
-                onSwipeClear = {
-                    viewModel.clearTranscript(clearedText)
-                }
+                onTapCopy = onTapCopy,
+                onSwipeClear = onSwipeClear
             )
 
             // Layer 3: Interactive AI Voice Circle + Rear/Front Camera Mode Pill
@@ -227,13 +273,9 @@ fun SignTranslatorScreen(
 
                 AiVoiceOrb(
                     orbState = uiState.orbState,
-                    onSingleTapReplay = viewModel::replayTranscript,
-                    onDoubleTapToggleMute = {
-                        viewModel.toggleVoiceMute(mutedText, unmutedText)
-                    },
-                    onLongPressFlipCamera = {
-                        viewModel.toggleCameraFacing(frontCameraText, backCameraText)
-                    }
+                    onSingleTapReplay = onSingleTapReplay,
+                    onDoubleTapToggleMute = onDoubleTapToggleMute,
+                    onLongPressFlipCamera = onToggleCameraFacing
                 )
 
                 Box(
@@ -242,9 +284,7 @@ fun SignTranslatorScreen(
                 ) {
                     CameraFacingTogglePill(
                         isFrontCamera = uiState.isFrontCamera,
-                        onToggle = {
-                            viewModel.toggleCameraFacing(frontCameraText, backCameraText)
-                        }
+                        onToggle = onToggleCameraFacing
                     )
                 }
             }
@@ -330,6 +370,7 @@ private fun CameraPermissionOverlay(
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(24.dp)
+            .testTag("camera_permission_overlay")
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -409,7 +450,7 @@ private fun CameraPermissionOverlay(
     }
 }
 
-private fun copyToClipboard(context: Context, text: String) {
+fun copyToClipboard(context: Context, text: String) {
     val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
     manager.setPrimaryClip(ClipData.newPlainText("SignWave Translation", text))
 }

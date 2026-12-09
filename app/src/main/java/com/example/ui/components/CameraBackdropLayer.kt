@@ -49,6 +49,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -75,6 +77,9 @@ import java.util.concurrent.Executor
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+val BlurRadiusDpKey = SemanticsPropertyKey<Float>("BlurRadiusDp")
+var SemanticsPropertyReceiver.blurRadiusDp by BlurRadiusDpKey
+
 /**
  * Layer 0: Full-screen live CameraX preview with frosted-glass blur (API 31+) or
  * semi-opaque obsidian scrim fallback (pre-API 31) on Front camera, crisp live viewfinder
@@ -91,6 +96,7 @@ fun CameraBackdropLayer(
     onFocusPeekChanged: (Boolean) -> Unit,
     onCameraAvailabilityChanged: (Boolean) -> Unit,
     onActualCameraFacing: (actualIsFront: Boolean, fellBackFromRequested: Boolean) -> Unit = { _, _ -> },
+    enableLiveCamera: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -133,7 +139,8 @@ fun CameraBackdropLayer(
         label = "camera_vignette_alpha"
     )
 
-    LaunchedEffect(isFrontCamera, lifecycleOwner) {
+    LaunchedEffect(isFrontCamera, lifecycleOwner, enableLiveCamera) {
+        if (!enableLiveCamera) return@LaunchedEffect
         var boundProvider: ProcessCameraProvider? = null
         var boundPreview: Preview? = null
         var boundAnalysis: ImageAnalysis? = null
@@ -258,7 +265,10 @@ fun CameraBackdropLayer(
             .fillMaxSize()
             .background(ObsidianBackdrop)
             .testTag("camera_backdrop")
-            .semantics { contentDescription = backdropCd }
+            .semantics {
+                contentDescription = backdropCd
+                blurRadiusDp = blurRadius.value
+            }
             .pointerInput(Unit) {
                 detectTapGestures(
                     onPress = {
@@ -291,12 +301,16 @@ fun CameraBackdropLayer(
             Modifier.fillMaxSize()
         }
 
-        AndroidView(
-            factory = { previewView },
-            modifier = previewModifier
-        )
+        if (enableLiveCamera) {
+            AndroidView(
+                factory = { previewView },
+                modifier = previewModifier
+            )
+        } else {
+            AmbientFallbackBackdrop(modifier = previewModifier)
+        }
 
-        if (cameraUnavailable) {
+        if (cameraUnavailable && enableLiveCamera) {
             // Subtle atmospheric dark aurora canvas when camera hardware is unavailable
             AmbientFallbackBackdrop(modifier = Modifier.fillMaxSize())
         }

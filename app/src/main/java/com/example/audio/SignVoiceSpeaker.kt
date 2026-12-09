@@ -2,6 +2,7 @@ package com.example.audio
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
@@ -13,51 +14,113 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
+interface VoiceSpeaker : Closeable {
+    val isSpeaking: StateFlow<Boolean>
+    val isMuted: StateFlow<Boolean>
+    val isReady: StateFlow<Boolean>
+
+    fun speakDetectedSign(phrase: String)
+    fun replayImmediately(fullTranscript: String)
+    fun toggleMute(): Boolean
+    fun stop()
+}
+
+interface TtsEngine {
+    fun setLanguage(locale: Locale): Int
+    fun setAudioAttributes(audioAttributes: AudioAttributes): Int
+    fun setSpeechRate(speechRate: Float): Int
+    fun setPitch(pitch: Float): Int
+    fun setOnUtteranceProgressListener(listener: UtteranceProgressListener): Int
+    fun speak(text: CharSequence, queueMode: Int, params: Bundle?, utteranceId: String): Int
+    fun stop(): Int
+    fun shutdown()
+}
+
+private class AndroidTtsEngine(
+    context: Context,
+    onInitListener: TextToSpeech.OnInitListener
+) : TtsEngine {
+    private val delegate = TextToSpeech(context, onInitListener)
+
+    override fun setLanguage(locale: Locale): Int = delegate.setLanguage(locale)
+
+    override fun setAudioAttributes(audioAttributes: AudioAttributes): Int =
+        delegate.setAudioAttributes(audioAttributes)
+
+    override fun setSpeechRate(speechRate: Float): Int = delegate.setSpeechRate(speechRate)
+
+    override fun setPitch(pitch: Float): Int = delegate.setPitch(pitch)
+
+    override fun setOnUtteranceProgressListener(listener: UtteranceProgressListener): Int =
+        delegate.setOnUtteranceProgressListener(listener)
+
+    override fun speak(text: CharSequence, queueMode: Int, params: Bundle?, utteranceId: String): Int =
+        delegate.speak(text, queueMode, params, utteranceId)
+
+    override fun stop(): Int = delegate.stop()
+
+    override fun shutdown() = delegate.shutdown()
+}
+
 /**
  * Low-latency offline TextToSpeech pipeline with UtteranceProgressListener callbacks
  * driving the animated AI Voice Orb state directly. All engine lifecycle operations
  * (init configuration, speak, stop, and shutdown) are serialized under [engineLock]
  * to eliminate races with synchronous or delayed OnInitListener callbacks.
  */
-class SignVoiceSpeaker(context: Context) : Closeable {
+class SignVoiceSpeaker internal constructor(
+    engineFactory: (TextToSpeech.OnInitListener) -> TtsEngine?
+) : VoiceSpeaker {
+
+    constructor(context: Context) : this(
+        engineFactory = { listener ->
+            runCatching {
+                AndroidTtsEngine(context.applicationContext, listener)
+            }.onFailure { err ->
+                Log.w(TAG, "TextToSpeech unavailable on this device", err)
+            }.getOrNull()
+        }
+    )
 
     private val engineLock = Any()
 
     @Volatile
-    private var tts: TextToSpeech? = null
+    private var tts: TtsEngine? = null
     private val isClosed = AtomicBoolean(false)
     private val isConfigured = AtomicBoolean(false)
     private val initSucceededBeforeAssign = AtomicBoolean(false)
 
     private val _isSpeaking = MutableStateFlow(false)
-    val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
+    override val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
 
     private val _isMuted = MutableStateFlow(false)
-    val isMuted: StateFlow<Boolean> = _isMuted.asStateFlow()
+    override val isMuted: StateFlow<Boolean> = _isMuted.asStateFlow()
 
     private val _isReady = MutableStateFlow(false)
-    val isReady: StateFlow<Boolean> = _isReady.asStateFlow()
+    override val isReady: StateFlow<Boolean> = _isReady.asStateFlow()
 
     init {
-        val appContext = context.applicationContext
         val created = runCatching {
-            TextToSpeech(appContext) { status ->
-                if (status != TextToSpeech.SUCCESS) {
-                    Log.w(TAG, "TextToSpeech init failed with status=$status")
-                    return@TextToSpeech
-                }
-                synchronized(engineLock) {
-                    if (isClosed.get()) return@synchronized
-                    val engine = tts
-                    if (engine != null) {
-                        configureEngineLocked(engine)
-                    } else {
-                        initSucceededBeforeAssign.set(true)
+            engineFactory(
+                TextToSpeech.OnInitListener { status ->
+                    if (status != TextToSpeech.SUCCESS) {
+                        safeLogW("TextToSpeech init failed with status=$status; continuing in visual-only mode.")
+                        _isReady.value = false
+                        return@OnInitListener
+                    }
+                    synchronized(engineLock) {
+                        if (isClosed.get()) return@synchronized
+                        val engine = tts
+                        if (engine != null) {
+                            configureEngineLocked(engine)
+                        } else {
+                            initSucceededBeforeAssign.set(true)
+                        }
                     }
                 }
-            }
+            )
         }.onFailure { err ->
-            Log.w(TAG, "TextToSpeech unavailable on this device", err)
+            safeLogW("TextToSpeech engine creation failed; continuing in visual-only mode.", err)
         }.getOrNull()
 
         synchronized(engineLock) {
@@ -72,19 +135,33 @@ class SignVoiceSpeaker(context: Context) : Closeable {
         }
     }
 
-    private fun configureEngineLocked(engine: TextToSpeech) {
+    private fun configureEngineLocked(engine: TtsEngine) {
         if (isClosed.get() || tts !== engine || !isConfigured.compareAndSet(false, true)) return
         runCatching {
-            val langResult = engine.setLanguage(Locale.US)
+            var langResult = engine.setLanguage(Locale.US)
             if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
-                engine.setLanguage(Locale.getDefault())
+                val defaultLocale = Locale.getDefault()
+                langResult = if (defaultLocale != Locale.US) {
+                    engine.setLanguage(defaultLocale)
+                } else {
+                    langResult
+                }
             }
-            engine.setAudioAttributes(
+            if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                safeLogW("Offline TTS voice data missing/unsupported (code=$langResult); running in visual-only mode.")
+                _isReady.value = false
+                _isSpeaking.value = false
+                return
+            }
+
+            runCatching {
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build()
-            )
+            }.getOrNull()?.let { attrs ->
+                engine.setAudioAttributes(attrs)
+            }
             engine.setSpeechRate(1.02f)
             engine.setPitch(1.0f)
             engine.setOnUtteranceProgressListener(
@@ -114,15 +191,16 @@ class SignVoiceSpeaker(context: Context) : Closeable {
                 }
             )
             _isReady.value = true
-            Log.i(TAG, "Offline TextToSpeech ready.")
+            safeLogI("Offline TextToSpeech ready.")
         }.onFailure { err ->
-            Log.w(TAG, "Failed configuring TextToSpeech engine", err)
+            safeLogW("Failed configuring TextToSpeech engine", err)
             isConfigured.set(false)
             _isReady.value = false
+            _isSpeaking.value = false
         }
     }
 
-    fun speakDetectedSign(phrase: String) {
+    override fun speakDetectedSign(phrase: String) {
         val clean = phrase.trim()
         if (clean.isEmpty()) return
         synchronized(engineLock) {
@@ -140,7 +218,7 @@ class SignVoiceSpeaker(context: Context) : Closeable {
         }
     }
 
-    fun replayImmediately(fullTranscript: String) {
+    override fun replayImmediately(fullTranscript: String) {
         val clean = fullTranscript.trim()
         if (clean.isEmpty()) return
         synchronized(engineLock) {
@@ -158,7 +236,7 @@ class SignVoiceSpeaker(context: Context) : Closeable {
         }
     }
 
-    fun toggleMute(): Boolean {
+    override fun toggleMute(): Boolean {
         return synchronized(engineLock) {
             val nextMuted = !_isMuted.value
             _isMuted.value = nextMuted
@@ -170,7 +248,7 @@ class SignVoiceSpeaker(context: Context) : Closeable {
         }
     }
 
-    fun stop() {
+    override fun stop() {
         synchronized(engineLock) {
             runCatching { tts?.stop() }
             _isSpeaking.value = false
@@ -187,6 +265,16 @@ class SignVoiceSpeaker(context: Context) : Closeable {
             runCatching { engine?.stop() }
             runCatching { engine?.shutdown() }
         }
+    }
+
+    private fun safeLogW(message: String, error: Throwable? = null) {
+        runCatching {
+            if (error != null) Log.w(TAG, message, error) else Log.w(TAG, message)
+        }
+    }
+
+    private fun safeLogI(message: String) {
+        runCatching { Log.i(TAG, message) }
     }
 
     companion object {

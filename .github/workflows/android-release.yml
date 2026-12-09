@@ -43,7 +43,14 @@ jobs:
       - name: Run pipeline unit tests
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --tests com.example.SignPipelineUnitTest --no-daemon
+          ./gradlew :app:testDebugUnitTest \
+            --tests com.example.SignPipelineUnitTest \
+            --tests com.example.ConsensusFilterTest \
+            --tests com.example.LandmarkNormalizerTest \
+            --tests com.example.TranslatorViewModelTest \
+            --tests com.example.SignDictionaryRepositoryTest \
+            --tests com.example.TtsControllerTest \
+            --no-daemon
 
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --no-daemon

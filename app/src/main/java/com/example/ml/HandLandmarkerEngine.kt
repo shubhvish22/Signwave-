@@ -20,6 +20,15 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 
+interface SignRecognitionEngine : Closeable {
+    val safeAnalysisExecutor: Executor
+    var isFrontCamera: Boolean
+
+    fun startAsync()
+    fun analyzeImageProxy(imageProxy: ImageProxy)
+    fun resetMotionState()
+}
+
 /**
  * Non-blocking MediaPipe Hand Landmarker running in LIVE_STREAM mode on a dedicated
  * single-thread ExecutorService. All LiteRT and kinematic classifier operations are
@@ -30,7 +39,7 @@ class HandLandmarkerEngine(
     private val classLabels: List<String>,
     private val onFrameRecognized: (NormalizedHandFrame, RawSignPrediction?) -> Unit,
     private val onPipelineError: (String) -> Unit
-) : Closeable {
+) : SignRecognitionEngine {
 
     val mlExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "SignWave-ML-Worker").apply { priority = Thread.NORM_PRIORITY }
@@ -39,7 +48,7 @@ class HandLandmarkerEngine(
     /**
      * Shutdown-safe Executor for CameraX ImageAnalysis that never throws RejectedExecutionException.
      */
-    val safeAnalysisExecutor: Executor = Executor { command ->
+    override val safeAnalysisExecutor: Executor = Executor { command ->
         if (isClosed.get() || mlExecutor.isShutdown) return@Executor
         try {
             mlExecutor.execute(command)
@@ -58,11 +67,11 @@ class HandLandmarkerEngine(
     private val isInitialized = AtomicBoolean(false)
 
     @Volatile
-    var isFrontCamera: Boolean = true
+    override var isFrontCamera: Boolean = true
 
     private var lastFrameTimeMs: Long = 0L
 
-    fun startAsync() {
+    override fun startAsync() {
         submitOnWorker {
             if (isClosed.get() || isInitialized.get()) return@submitOnWorker
             runCatching {
@@ -122,7 +131,7 @@ class HandLandmarkerEngine(
      * CameraX ImageAnalysis consumer. Executed on [mlExecutor] with STRATEGY_KEEP_ONLY_LATEST.
      * Always closes [imageProxy] in a finally block to keep camera frames flowing smoothly.
      */
-    fun analyzeImageProxy(imageProxy: ImageProxy) {
+    override fun analyzeImageProxy(imageProxy: ImageProxy) {
         try {
             if (isClosed.get()) return
             val landmarker = handLandmarker ?: return
@@ -196,7 +205,7 @@ class HandLandmarkerEngine(
         }
     }
 
-    fun resetMotionState() {
+    override fun resetMotionState() {
         submitOnWorker {
             kinematicClassifier.reset()
         }
