@@ -1,0 +1,69 @@
+package com.example
+
+import com.example.data.SignDictionaryRepository
+import com.example.ml.SignLanguageTranslator
+import com.example.ml.SignTranscriptToken
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class SignLanguageTranslatorTest {
+
+    private fun loadTranslator(): SignLanguageTranslator {
+        val candidates = listOf(
+            File("src/main/assets/signs_dictionary.json"),
+            File("app/src/main/assets/signs_dictionary.json")
+        )
+        val raw = candidates.first { it.exists() }.readText()
+        return SignLanguageTranslator(SignDictionaryRepository.fromJson(raw))
+    }
+
+    @Test
+    fun matchesMultiWordPhrasesSynonymsAndFingerspellingFallback() {
+        val translator = loadTranslator()
+
+        val tokens = translator.translate("Hi! Thank you Priya, need water please.")
+        assertEquals(6, tokens.size)
+
+        assertTrue(tokens[0] is SignTranscriptToken.WordSign)
+        assertEquals("HELLO", (tokens[0] as SignTranscriptToken.WordSign).definition.gloss)
+
+        assertTrue(tokens[1] is SignTranscriptToken.WordSign)
+        assertEquals("THANK YOU", (tokens[1] as SignTranscriptToken.WordSign).definition.gloss)
+
+        assertTrue(tokens[2] is SignTranscriptToken.FingerspelledWord)
+        val priya = tokens[2] as SignTranscriptToken.FingerspelledWord
+        assertEquals("PRIYA", priya.word)
+        assertEquals(listOf("P", "R", "I", "Y", "A"), priya.letters.map { it.gloss })
+
+        assertTrue(tokens[3] is SignTranscriptToken.FingerspelledWord)
+        assertEquals("NEED", (tokens[3] as SignTranscriptToken.FingerspelledWord).word)
+
+        assertTrue(tokens[4] is SignTranscriptToken.WordSign)
+        assertEquals("WATER", (tokens[4] as SignTranscriptToken.WordSign).definition.gloss)
+
+        assertTrue(tokens[5] is SignTranscriptToken.WordSign)
+        assertEquals("PLEASE", (tokens[5] as SignTranscriptToken.WordSign).definition.gloss)
+
+        val summary = translator.toAslGlossSummary(tokens)
+        assertEquals("HELLO  •  THANK YOU  •  P-R-I-Y-A  •  N-E-E-D  •  WATER  •  PLEASE", summary)
+    }
+
+    @Test
+    fun greedyMatcherPrefersILoveYouOverSingleWordLove() {
+        val translator = loadTranslator()
+        val tokens = translator.translate("I love you")
+
+        assertEquals(1, tokens.size)
+        val word = tokens[0] as SignTranscriptToken.WordSign
+        assertEquals("sign_love", word.definition.id)
+        assertEquals("I LOVE YOU", word.definition.gloss)
+    }
+
+    @Test
+    fun blankAndPunctuationOnlyInputReturnsEmptyList() {
+        val translator = loadTranslator()
+        assertTrue(translator.translate("   ...  !! ").isEmpty())
+    }
+}

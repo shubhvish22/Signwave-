@@ -49,6 +49,7 @@ jobs:
             --tests com.example.LandmarkNormalizerTest \
             --tests com.example.TranslatorViewModelTest \
             --tests com.example.SignDictionaryRepositoryTest \
+            --tests com.example.SignLanguageTranslatorTest \
             --tests com.example.TtsControllerTest \
             --no-daemon
 

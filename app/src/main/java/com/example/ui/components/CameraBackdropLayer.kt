@@ -97,6 +97,7 @@ fun CameraBackdropLayer(
     onCameraAvailabilityChanged: (Boolean) -> Unit,
     onActualCameraFacing: (actualIsFront: Boolean, fellBackFromRequested: Boolean) -> Unit = { _, _ -> },
     enableLiveCamera: Boolean = true,
+    frostedPrivacyBlur: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -116,7 +117,7 @@ fun CameraBackdropLayer(
         }
     }
 
-    val isClearView = isFocusPeekActive || !isFrontCamera
+    val isClearView = isFocusPeekActive || !isFrontCamera || !frostedPrivacyBlur
 
     val blurRadius by animateDpAsState(
         targetValue = if (isClearView) 0.dp else 20.dp,

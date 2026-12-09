@@ -30,6 +30,30 @@
     <string name="voice_unmuted_toast">Voice active</string>
     <string name="cd_translation_bubble">Translated message. Tap to copy, swipe horizontally to clear.</string>
     <string name="cd_sign_capsule">Detected sign %1$s: %2$s</string>
-    <string name="cd_camera_backdrop">Live sign detection camera backdrop. Long press to peek clearly.</string>
+    <string name="cd_camera_backdrop">Live sign detection camera backdrop.</string>
     <string name="cd_handshape_badge">Canonical handshape for %1$s</string>
+
+    <!-- Two-Way Reply in Sign (Speech / Text -> Sign Language Transcript) -->
+    <string name="reply_in_sign_pill">Reply</string>
+    <string name="cd_open_reply_sheet">Speak or type a message to convert into a sign language transcript for the other person.</string>
+    <string name="reply_sheet_title">Reply in Sign Language</string>
+    <string name="reply_sheet_subtitle">Speak or type — shown as ASL signs for her to read</string>
+    <string name="reply_input_hint">Type something to sign…</string>
+    <string name="reply_send_cd">Convert text to sign language</string>
+    <string name="reply_mic_start_cd">Speak to convert to sign language</string>
+    <string name="reply_mic_stop_cd">Stop listening</string>
+    <string name="reply_listening_hint">Listening… speak clearly</string>
+    <string name="reply_empty_hint">Speak with the mic or type a sentence below to show ASL signs and fingerspelling.</string>
+    <string name="reply_play_signs">Play</string>
+    <string name="reply_pause_signs">Pause</string>
+    <string name="reply_clear_cd">Clear sign transcript</string>
+    <string name="reply_close_cd">Close reply panel</string>
+    <string name="speech_unavailable_toast">Voice input unavailable on this device — type below instead</string>
+    <string name="mic_permission_denied_toast">Microphone permission denied — type your message instead</string>
+    <string name="reply_quick_hello">Hello</string>
+    <string name="reply_quick_thank_you">Thank you</string>
+    <string name="reply_quick_help">Need help?</string>
+    <string name="reply_quick_water">Water</string>
+    <string name="reply_quick_good">I am good</string>
+    <string name="reply_quick_wait">Please stop</string>
 </resources>

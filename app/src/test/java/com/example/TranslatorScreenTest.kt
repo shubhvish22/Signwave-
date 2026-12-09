@@ -204,10 +204,11 @@ class TranslatorScreenTest {
     }
 
     @Test
-    fun focusPeekBackgroundGestureClearsBlurWhileHeldAndRestoresOnRelease() {
+    fun frontCameraIsClearByDefaultAndFocusPeekClearsOptionalPrivacyBlur() {
         var uiState by mutableStateOf(
             SignTranslatorUiState(isFrontCamera = true, isFocusPeekActive = false)
         )
+        var frostedEnabled by mutableStateOf(false)
 
         composeTestRule.setContent {
             SignVoiceTheme {
@@ -215,6 +216,7 @@ class TranslatorScreenTest {
                     uiState = uiState,
                     hasCameraPermission = true,
                     enableLiveCamera = false,
+                    frostedPrivacyBlur = frostedEnabled,
                     onFocusPeekChanged = { active ->
                         uiState = uiState.copy(isFocusPeekActive = active)
                     }
@@ -222,11 +224,17 @@ class TranslatorScreenTest {
             }
         }
 
+        // Default Front camera renders sharp (0.dp blur)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("camera_backdrop")
+            .assert(SemanticsMatcher.expectValue(BlurRadiusDpKey, 0f))
+
+        // When frosted privacy blur is active, press-and-hold clears blur to 0.dp and release restores 20.dp
+        frostedEnabled = true
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("camera_backdrop")
             .assert(SemanticsMatcher.expectValue(BlurRadiusDpKey, 20f))
 
-        // Press and hold past FOCUS_PEEK_HOLD_MS (260ms)
         composeTestRule.onNodeWithTag("camera_backdrop").performTouchInput {
             down(center)
             advanceEventTime(350L)
@@ -237,13 +245,62 @@ class TranslatorScreenTest {
         composeTestRule.onNodeWithTag("camera_backdrop")
             .assert(SemanticsMatcher.expectValue(BlurRadiusDpKey, 0f))
 
-        // Release -> blur restores to 20.dp
         composeTestRule.onNodeWithTag("camera_backdrop").performTouchInput { up() }
         composeTestRule.mainClock.advanceTimeBy(500L)
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("camera_backdrop")
             .assert(SemanticsMatcher.expectValue(BlurRadiusDpKey, 20f))
+    }
+
+    @Test
+    fun replyInSignSheetDisplaysAslCardsAndFingerspellingForTypedMessage() {
+        var uiState by mutableStateOf(SignTranslatorUiState())
+
+        composeTestRule.setContent {
+            SignVoiceTheme {
+                SignTranslatorContent(
+                    uiState = uiState,
+                    hasCameraPermission = true,
+                    enableLiveCamera = false,
+                    onOpenReplySheet = { uiState = uiState.copy(isReplySheetOpen = true) },
+                    onReplyInputChange = { uiState = uiState.copy(replyInputText = it) },
+                    onSubmitReplyText = { text ->
+                        uiState = uiState.copy(
+                            replySourceText = text,
+                            replyGlossSummary = "THANK YOU  •  A-M-Y",
+                            replyTokens = listOf(
+                                com.example.ml.SignTranscriptToken.WordSign(thankYouSign, "thank you"),
+                                com.example.ml.SignTranscriptToken.FingerspelledWord(
+                                    word = "AMY",
+                                    letters = listOf(
+                                        SignDefinition("letter_a", "A", "Letter", "Fingerspelling", false, true, "A", "ic_sign_default"),
+                                        SignDefinition("letter_m", "M", "Letter", "Fingerspelling", false, true, "M", "ic_sign_default"),
+                                        SignDefinition("letter_y", "Y", "Letter", "Fingerspelling", false, true, "Y", "ic_sign_default")
+                                    )
+                                )
+                            )
+                        )
+                    }
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("reply_in_sign_pill").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("sign_reply_sheet").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("reply_text_input").performClick()
+        uiState = uiState.copy(replyInputText = "Thank you Amy")
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("reply_send_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("reply_sign_transcript_box").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("sign_card_sign_thank_you").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("fingerspelled_card_AMY").assertIsDisplayed()
     }
 
     @Test

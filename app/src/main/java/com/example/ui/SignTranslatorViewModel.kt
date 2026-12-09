@@ -6,6 +6,9 @@ import androidx.camera.core.ImageProxy
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.audio.SignVoiceSpeaker
+import com.example.audio.SpeechFailureReason
+import com.example.audio.SpeechInputController
+import com.example.audio.SpeechToSignListener
 import com.example.audio.VoiceSpeaker
 import com.example.data.SignDefinition
 import com.example.data.SignDictionaryRepository
@@ -13,7 +16,9 @@ import com.example.ml.HandLandmarkerEngine
 import com.example.ml.NormalizedHandFrame
 import com.example.ml.PhraseAssembler
 import com.example.ml.RawSignPrediction
+import com.example.ml.SignLanguageTranslator
 import com.example.ml.SignRecognitionEngine
+import com.example.ml.SignTranscriptToken
 import com.example.ml.TemporalStabilityFilter
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -47,13 +52,24 @@ data class SignTranslatorUiState(
     val isFocusPeekActive: Boolean = false,
     val handsDetectedCount: Int = 0,
     val ephemeralToast: String? = null,
-    val cameraUnavailable: Boolean = false
+    val cameraUnavailable: Boolean = false,
+    // Two-way communication: Speak or Type -> Sign Language Transcript
+    val isReplySheetOpen: Boolean = false,
+    val replyInputText: String = "",
+    val replySourceText: String = "",
+    val replyGlossSummary: String = "",
+    val replyTokens: List<SignTranscriptToken> = emptyList(),
+    val isListeningForReply: Boolean = false,
+    val speechPartialText: String = "",
+    val activePlaybackStep: Int? = null,
+    val isPlayingReplySequence: Boolean = false
 )
 
 class SignTranslatorViewModel internal constructor(
     application: Application,
     private val dictionary: SignDictionaryRepository,
     private val speaker: VoiceSpeaker,
+    private val speechInput: SpeechInputController,
     private val stabilityFilter: TemporalStabilityFilter,
     private val phraseAssembler: PhraseAssembler,
     private val clockMs: () -> Long,
@@ -67,6 +83,7 @@ class SignTranslatorViewModel internal constructor(
         application = application,
         dictionary = SignDictionaryRepository.loadFromAssets(application),
         speaker = SignVoiceSpeaker(application),
+        speechInput = SpeechToSignListener(application),
         stabilityFilter = TemporalStabilityFilter(),
         phraseAssembler = PhraseAssembler(),
         clockMs = { SystemClock.uptimeMillis() },
@@ -80,11 +97,14 @@ class SignTranslatorViewModel internal constructor(
         }
     )
 
+    private val signLanguageTranslator = SignLanguageTranslator(dictionary)
+
     private val _lockInProgress = MutableStateFlow(0f)
     private val _uiState = MutableStateFlow(SignTranslatorUiState())
     val uiState: StateFlow<SignTranslatorUiState> = _uiState.asStateFlow()
 
     private var toastJob: Job? = null
+    private var playbackJob: Job? = null
     private val stateLock = Any()
 
     val handLandmarkerEngine: SignRecognitionEngine = recognitionEngineProvider(
@@ -110,6 +130,23 @@ class SignTranslatorViewModel internal constructor(
                 }
             }.collect { nextOrbState ->
                 _uiState.update { it.copy(orbState = nextOrbState) }
+            }
+        }
+
+        // Observe speech-to-sign microphone state
+        viewModelScope.launch {
+            combine(
+                speechInput.isListening,
+                speechInput.partialTranscript
+            ) { listening, partial ->
+                listening to partial
+            }.collect { (listening, partial) ->
+                _uiState.update {
+                    it.copy(
+                        isListeningForReply = listening,
+                        speechPartialText = partial
+                    )
+                }
             }
         }
 
@@ -249,6 +286,119 @@ class SignTranslatorViewModel internal constructor(
         }
     }
 
+    // Two-way Reply in Sign Language actions
+
+    fun openReplySheet() {
+        _uiState.update { it.copy(isReplySheetOpen = true) }
+    }
+
+    fun closeReplySheet() {
+        stopPlayback()
+        speechInput.stopListening()
+        _uiState.update { it.copy(isReplySheetOpen = false) }
+    }
+
+    fun updateReplyInput(text: String) {
+        _uiState.update { it.copy(replyInputText = text) }
+    }
+
+    fun submitReplyText(rawText: String = _uiState.value.replyInputText) {
+        val clean = rawText.trim()
+        if (clean.isEmpty()) return
+
+        stopPlayback()
+        val tokens = signLanguageTranslator.translate(clean)
+        val summary = signLanguageTranslator.toAslGlossSummary(tokens)
+        _uiState.update {
+            it.copy(
+                replyInputText = "",
+                replySourceText = clean,
+                replyGlossSummary = summary,
+                replyTokens = tokens,
+                activePlaybackStep = if (tokens.isNotEmpty()) 0 else null
+            )
+        }
+    }
+
+    fun clearReplyTranscript() {
+        stopPlayback()
+        _uiState.update {
+            it.copy(
+                replyInputText = "",
+                replySourceText = "",
+                replyGlossSummary = "",
+                replyTokens = emptyList(),
+                activePlaybackStep = null
+            )
+        }
+    }
+
+    fun selectPlaybackStep(index: Int) {
+        stopPlayback()
+        if (index in _uiState.value.replyTokens.indices) {
+            _uiState.update { it.copy(activePlaybackStep = index) }
+        }
+    }
+
+    fun toggleReplyPlayback() {
+        if (_uiState.value.isPlayingReplySequence) {
+            stopPlayback()
+            return
+        }
+        val tokens = _uiState.value.replyTokens
+        if (tokens.isEmpty()) return
+
+        val startIndex = (_uiState.value.activePlaybackStep ?: 0).coerceIn(tokens.indices)
+        playbackJob?.cancel()
+        _uiState.update {
+            it.copy(
+                isPlayingReplySequence = true,
+                activePlaybackStep = startIndex
+            )
+        }
+        playbackJob = viewModelScope.launch {
+            var current = startIndex
+            while (isActive && current < tokens.size) {
+                _uiState.update { it.copy(activePlaybackStep = current) }
+                delay(PLAYBACK_STEP_MS)
+                current++
+            }
+            _uiState.update {
+                it.copy(
+                    isPlayingReplySequence = false,
+                    activePlaybackStep = 0
+                )
+            }
+        }
+    }
+
+    fun toggleSpeechToSign(unavailableMessage: String) {
+        if (_uiState.value.isListeningForReply) {
+            speechInput.stopListening()
+            return
+        }
+        speechInput.startListening(
+            onFinalTranscript = { spoken ->
+                submitReplyText(spoken)
+            },
+            onFailure = { reason ->
+                if (reason == SpeechFailureReason.UNAVAILABLE) {
+                    showToast(unavailableMessage)
+                }
+            }
+        )
+    }
+
+    fun notifyMicPermissionDenied(message: String) {
+        showToast(message)
+    }
+
+    private fun stopPlayback() {
+        playbackJob?.cancel()
+        playbackJob = null
+        _uiState.update { it.copy(isPlayingReplySequence = false) }
+    }
+
     private fun showToast(message: String) {
         toastJob?.cancel()
         _uiState.update { it.copy(ephemeralToast = message) }
@@ -260,13 +410,16 @@ class SignTranslatorViewModel internal constructor(
 
     override fun onCleared() {
         super.onCleared()
+        stopPlayback()
         handLandmarkerEngine.close()
         speaker.close()
+        speechInput.close()
     }
 
     companion object {
         const val CAPSULE_TIMEOUT_MS = 2_500L
         private const val TICK_INTERVAL_MS = 250L
         private const val TOAST_DURATION_MS = 1_400L
+        private const val PLAYBACK_STEP_MS = 1_150L
     }
 }

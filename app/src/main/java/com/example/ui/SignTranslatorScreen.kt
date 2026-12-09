@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cameraswitch
+import androidx.compose.material.icons.rounded.SignLanguage
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -72,6 +73,7 @@ import com.example.R
 import com.example.ui.components.AiVoiceOrb
 import com.example.ui.components.CameraBackdropLayer
 import com.example.ui.components.SignMeaningCapsule
+import com.example.ui.components.SignReplySheet
 import com.example.ui.components.TranslationMessageBubble
 import com.example.ui.theme.AuroraCyan
 import com.example.ui.theme.AuroraIndigo
@@ -105,6 +107,19 @@ fun SignTranslatorScreen(
     ) { granted ->
         hasCameraPermission = granted
         permissionRequestedOnce = true
+    }
+
+    val speechUnavailableText = stringResource(R.string.speech_unavailable_toast)
+    val micDeniedText = stringResource(R.string.mic_permission_denied_toast)
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            viewModel.toggleSpeechToSign(speechUnavailableText)
+        } else {
+            viewModel.notifyMicPermissionDenied(micDeniedText)
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -152,6 +167,24 @@ fun SignTranslatorScreen(
         onToggleCameraFacing = {
             viewModel.toggleCameraFacing(frontCameraText, backCameraText)
         },
+        onOpenReplySheet = viewModel::openReplySheet,
+        onCloseReplySheet = viewModel::closeReplySheet,
+        onReplyInputChange = viewModel::updateReplyInput,
+        onSubmitReplyText = viewModel::submitReplyText,
+        onToggleReplyListening = {
+            val hasMic = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+            if (hasMic) {
+                viewModel.toggleSpeechToSign(speechUnavailableText)
+            } else {
+                audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        },
+        onToggleReplyPlayback = viewModel::toggleReplyPlayback,
+        onSelectReplyStep = viewModel::selectPlaybackStep,
+        onClearReplyTranscript = viewModel::clearReplyTranscript,
         onRequestPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
         onOpenSettings = {
             val intent = Intent(
@@ -169,6 +202,7 @@ fun SignTranslatorContent(
     hasCameraPermission: Boolean,
     permissionRequestedOnce: Boolean = false,
     enableLiveCamera: Boolean = true,
+    frostedPrivacyBlur: Boolean = false,
     analysisExecutor: Executor = Executor { it.run() },
     onAnalyzeFrame: (ImageProxy) -> Unit = { it.close() },
     onFocusPeekChanged: (Boolean) -> Unit = {},
@@ -179,6 +213,14 @@ fun SignTranslatorContent(
     onSingleTapReplay: () -> Unit = {},
     onDoubleTapToggleMute: () -> Unit = {},
     onToggleCameraFacing: () -> Unit = {},
+    onOpenReplySheet: () -> Unit = {},
+    onCloseReplySheet: () -> Unit = {},
+    onReplyInputChange: (String) -> Unit = {},
+    onSubmitReplyText: (String) -> Unit = {},
+    onToggleReplyListening: () -> Unit = {},
+    onToggleReplyPlayback: () -> Unit = {},
+    onSelectReplyStep: (Int) -> Unit = {},
+    onClearReplyTranscript: () -> Unit = {},
     onRequestPermission: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -198,7 +240,7 @@ fun SignTranslatorContent(
             return@Box
         }
 
-        // Layer 0: Transparent Blurry Live Camera Backdrop with Focus Peek
+        // Layer 0: Crisp Live Camera Viewfinder (with optional privacy blur support)
         CameraBackdropLayer(
             isFrontCamera = uiState.isFrontCamera,
             isFocusPeekActive = uiState.isFocusPeekActive,
@@ -209,6 +251,7 @@ fun SignTranslatorContent(
             onCameraAvailabilityChanged = onCameraAvailabilityChanged,
             onActualCameraFacing = onActualCameraFacing,
             enableLiveCamera = enableLiveCamera,
+            frostedPrivacyBlur = frostedPrivacyBlur,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -246,49 +289,125 @@ fun SignTranslatorContent(
             }
         }
 
-        // Layer 2 & Layer 3 (Bottom Center Stack): Translation Bubble directly above AI Voice Orb + Camera Flip Pill
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .widthIn(max = 600.dp)
-                .navigationBarsPadding()
-                .padding(bottom = 20.dp, start = 20.dp, end = 20.dp)
-        ) {
-            // Layer 2: Auto-Sizing Translation Message Box
-            TranslationMessageBubble(
-                transcript = uiState.transcript,
-                confidence = uiState.lastConfidence,
-                onTapCopy = onTapCopy,
-                onSwipeClear = onSwipeClear
-            )
-
-            // Layer 3: Interactive AI Voice Circle + Rear/Front Camera Mode Pill
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
+        // Layer 2 & Layer 3 (Bottom Center Stack): Translation Bubble + Reply Pill + AI Voice Orb + Camera Flip Pill
+        if (!uiState.isReplySheetOpen) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .widthIn(max = 600.dp)
+                    .navigationBarsPadding()
+                    .padding(bottom = 20.dp, start = 20.dp, end = 20.dp)
             ) {
-                Spacer(modifier = Modifier.weight(1f))
-
-                AiVoiceOrb(
-                    orbState = uiState.orbState,
-                    onSingleTapReplay = onSingleTapReplay,
-                    onDoubleTapToggleMute = onDoubleTapToggleMute,
-                    onLongPressFlipCamera = onToggleCameraFacing
+                // Layer 2: Auto-Sizing Translation Message Box
+                TranslationMessageBubble(
+                    transcript = uiState.transcript,
+                    confidence = uiState.lastConfidence,
+                    onTapCopy = onTapCopy,
+                    onSwipeClear = onSwipeClear
                 )
 
-                Box(
-                    contentAlignment = Alignment.CenterEnd,
-                    modifier = Modifier.weight(1f)
+                // Layer 3: Reply-in-Sign Pill + Interactive AI Voice Orb + Rear/Front Camera Pill
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    CameraFacingTogglePill(
-                        isFrontCamera = uiState.isFrontCamera,
-                        onToggle = onToggleCameraFacing
+                    Box(
+                        contentAlignment = Alignment.CenterStart,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        ReplyInSignPill(onClick = onOpenReplySheet)
+                    }
+
+                    AiVoiceOrb(
+                        orbState = uiState.orbState,
+                        onSingleTapReplay = onSingleTapReplay,
+                        onDoubleTapToggleMute = onDoubleTapToggleMute,
+                        onLongPressFlipCamera = onToggleCameraFacing
                     )
+
+                    Box(
+                        contentAlignment = Alignment.CenterEnd,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        CameraFacingTogglePill(
+                            isFrontCamera = uiState.isFrontCamera,
+                            onToggle = onToggleCameraFacing
+                        )
+                    }
                 }
             }
         }
+
+        // Layer 4: Two-Way Speak/Type -> Sign Language Transcript Panel
+        SignReplySheet(
+            visible = uiState.isReplySheetOpen,
+            replyInputText = uiState.replyInputText,
+            replySourceText = uiState.replySourceText,
+            replyGlossSummary = uiState.replyGlossSummary,
+            replyTokens = uiState.replyTokens,
+            isListening = uiState.isListeningForReply,
+            speechPartialText = uiState.speechPartialText,
+            activePlaybackStep = uiState.activePlaybackStep,
+            isPlayingSequence = uiState.isPlayingReplySequence,
+            onInputChange = onReplyInputChange,
+            onSubmitText = onSubmitReplyText,
+            onToggleListening = onToggleReplyListening,
+            onTogglePlayback = onToggleReplyPlayback,
+            onSelectStep = onSelectReplyStep,
+            onClearTranscript = onClearReplyTranscript,
+            onClose = onCloseReplySheet,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
+    }
+}
+
+@Composable
+private fun ReplyInSignPill(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptics = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val label = stringResource(R.string.reply_in_sign_pill)
+    val cd = stringResource(R.string.cd_open_reply_sheet)
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clip(CircleShape)
+            .background(GlassBubbleBackdrop)
+            .background(GlassCapsuleFill)
+            .border(1.dp, GlassCapsuleBorder, CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(color = AuroraCyan.copy(alpha = 0.28f)),
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                }
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("reply_in_sign_pill")
+            .semantics(mergeDescendants = true) {
+                contentDescription = cd
+                role = Role.Button
+            }
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.SignLanguage,
+            contentDescription = null,
+            tint = AuroraCyan,
+            modifier = Modifier.size(18.dp)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = GlassTextPrimary
+        )
     }
 }
 

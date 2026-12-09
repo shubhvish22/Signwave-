@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import app.cash.turbine.test
+import com.example.audio.SpeechInputController
 import com.example.audio.VoiceSpeaker
 import com.example.data.SignDefinition
 import com.example.data.SignDictionaryRepository
@@ -14,6 +15,7 @@ import com.example.ml.NormalizedHandFrame
 import com.example.ml.PhraseAssembler
 import com.example.ml.RawSignPrediction
 import com.example.ml.SignRecognitionEngine
+import com.example.ml.SignTranscriptToken
 import com.example.ml.TemporalStabilityFilter
 import com.example.ui.SignTranslatorViewModel
 import io.mockk.every
@@ -34,6 +36,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -53,6 +56,7 @@ class TranslatorViewModelTest {
 
     private lateinit var mockApplication: Application
     private lateinit var mockSpeaker: VoiceSpeaker
+    private lateinit var mockSpeechInput: SpeechInputController
     private lateinit var mockEngine: SignRecognitionEngine
 
     @Before
@@ -64,6 +68,10 @@ class TranslatorViewModelTest {
             every { isSpeaking } returns MutableStateFlow(false)
             every { isReady } returns MutableStateFlow(true)
             every { toggleMute() } returns true
+        }
+        mockSpeechInput = mockk(relaxed = true) {
+            every { isListening } returns MutableStateFlow(false)
+            every { partialTranscript } returns MutableStateFlow("")
         }
         mockEngine = mockk(relaxed = true)
     }
@@ -85,6 +93,7 @@ class TranslatorViewModelTest {
                     application = mockApplication,
                     dictionary = testDictionary,
                     speaker = mockSpeaker,
+                    speechInput = mockSpeechInput,
                     stabilityFilter = TemporalStabilityFilter(
                         confidenceThreshold = 0.82f,
                         staticFramesRequired = 6,
@@ -205,6 +214,28 @@ class TranslatorViewModelTest {
             emitStaticSign(viewModel, "sign_help", 500L)
             runCurrent()
             assertEquals("HELP", viewModel.uiState.value.transcript)
+        }
+    }
+
+    @Test
+    fun replyTextConvertsToSignTranscriptTokensAndGlossSummary() = runTest(testDispatcher) {
+        runWithViewModel(clockProvider = { testScheduler.currentTime }) { viewModel ->
+            viewModel.openReplySheet()
+            viewModel.submitReplyText("Thank you Amy")
+            runCurrent()
+
+            val state = viewModel.uiState.value
+            assertTrue(state.isReplySheetOpen)
+            assertEquals("Thank you Amy", state.replySourceText)
+            assertEquals("THANK YOU  •  A-M-Y", state.replyGlossSummary)
+            assertEquals(2, state.replyTokens.size)
+            assertTrue(state.replyTokens[0] is SignTranscriptToken.WordSign)
+            assertTrue(state.replyTokens[1] is SignTranscriptToken.FingerspelledWord)
+
+            viewModel.clearReplyTranscript()
+            runCurrent()
+            assertEquals("", viewModel.uiState.value.replySourceText)
+            assertTrue(viewModel.uiState.value.replyTokens.isEmpty())
         }
     }
 }
