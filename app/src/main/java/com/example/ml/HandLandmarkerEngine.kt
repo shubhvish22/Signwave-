@@ -60,6 +60,8 @@ class HandLandmarkerEngine(
     @Volatile
     var isFrontCamera: Boolean = true
 
+    private var lastFrameTimeMs: Long = 0L
+
     fun startAsync() {
         submitOnWorker {
             if (isClosed.get() || isInitialized.get()) return@submitOnWorker
@@ -95,9 +97,9 @@ class HandLandmarkerEngine(
                 .setBaseOptions(baseOptions)
                 .setRunningMode(RunningMode.LIVE_STREAM)
                 .setNumHands(2)
-                .setMinHandDetectionConfidence(0.55f)
-                .setMinHandPresenceConfidence(0.55f)
-                .setMinTrackingConfidence(0.55f)
+                .setMinHandDetectionConfidence(0.45f)
+                .setMinHandPresenceConfidence(0.45f)
+                .setMinTrackingConfidence(0.45f)
                 .setResultListener { result, _ ->
                     // Marshal result processing onto mlExecutor to serialize LiteRT & kinematic state
                     submitOnWorker { handleMediaPipeResult(result) }
@@ -125,7 +127,9 @@ class HandLandmarkerEngine(
             if (isClosed.get()) return
             val landmarker = handLandmarker ?: return
 
-            val frameTimeMs = SystemClock.uptimeMillis()
+            val nowMs = SystemClock.uptimeMillis()
+            val frameTimeMs = if (nowMs > lastFrameTimeMs) nowMs else lastFrameTimeMs + 1L
+            lastFrameTimeMs = frameTimeMs
             val rawBitmap = imageProxy.toBitmap()
             val rotationDegrees = imageProxy.imageInfo.rotationDegrees
 

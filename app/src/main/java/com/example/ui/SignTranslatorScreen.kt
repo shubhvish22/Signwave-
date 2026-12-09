@@ -117,6 +117,8 @@ fun SignTranslatorScreen(
     val unmutedText = stringResource(R.string.voice_unmuted_toast)
     val frontCameraText = stringResource(R.string.camera_front_switched)
     val backCameraText = stringResource(R.string.camera_back_switched)
+    val rearUnavailableText = stringResource(R.string.camera_rear_unavailable)
+    val frontUnavailableText = stringResource(R.string.camera_front_unavailable)
 
     Box(
         modifier = Modifier
@@ -148,7 +150,14 @@ fun SignTranslatorScreen(
             onAnalyzeFrame = viewModel::analyzeFrame,
             onFocusPeekChanged = viewModel::setFocusPeek,
             onCameraAvailabilityChanged = viewModel::setCameraUnavailable,
-            onActualCameraFacing = viewModel::syncActualCameraFacing,
+            onActualCameraFacing = { actualIsFront, fellBackFromRequested ->
+                val fallbackNotice = if (fellBackFromRequested) {
+                    if (actualIsFront) rearUnavailableText else frontUnavailableText
+                } else {
+                    null
+                }
+                viewModel.syncActualCameraFacing(actualIsFront, fallbackNotice)
+            },
             modifier = Modifier.fillMaxSize()
         )
 
@@ -210,9 +219,12 @@ fun SignTranslatorScreen(
             )
 
             // Layer 3: Interactive AI Voice Circle + Rear/Front Camera Mode Pill
-            Box(
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
+                Spacer(modifier = Modifier.weight(1f))
+
                 AiVoiceOrb(
                     orbState = uiState.orbState,
                     onSingleTapReplay = viewModel::replayTranscript,
@@ -221,17 +233,20 @@ fun SignTranslatorScreen(
                     },
                     onLongPressFlipCamera = {
                         viewModel.toggleCameraFacing(frontCameraText, backCameraText)
-                    },
-                    modifier = Modifier.align(Alignment.Center)
+                    }
                 )
 
-                CameraFacingTogglePill(
-                    isFrontCamera = uiState.isFrontCamera,
-                    onToggle = {
-                        viewModel.toggleCameraFacing(frontCameraText, backCameraText)
-                    },
-                    modifier = Modifier.align(Alignment.CenterEnd)
-                )
+                Box(
+                    contentAlignment = Alignment.CenterEnd,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    CameraFacingTogglePill(
+                        isFrontCamera = uiState.isFrontCamera,
+                        onToggle = {
+                            viewModel.toggleCameraFacing(frontCameraText, backCameraText)
+                        }
+                    )
+                }
             }
         }
     }
@@ -268,7 +283,7 @@ private fun CameraFacingTogglePill(
             )
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag("camera_facing_toggle_pill")
-            .semantics {
+            .semantics(mergeDescendants = true) {
                 contentDescription = cd
                 role = Role.Button
             }

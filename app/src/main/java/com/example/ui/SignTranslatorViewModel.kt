@@ -211,7 +211,7 @@ class SignTranslatorViewModel(application: Application) : AndroidViewModel(appli
         _uiState.update { it.copy(cameraUnavailable = unavailable) }
     }
 
-    fun syncActualCameraFacing(actualIsFront: Boolean) {
+    fun syncActualCameraFacing(actualIsFront: Boolean, fallbackNotice: String? = null) {
         if (_uiState.value.isFrontCamera != actualIsFront) {
             handLandmarkerEngine.isFrontCamera = actualIsFront
             handLandmarkerEngine.resetMotionState()
@@ -220,6 +220,9 @@ class SignTranslatorViewModel(application: Application) : AndroidViewModel(appli
             }
             _lockInProgress.value = 0f
             _uiState.update { it.copy(isFrontCamera = actualIsFront) }
+            if (!fallbackNotice.isNullOrBlank()) {
+                showToast(fallbackNotice)
+            }
         }
     }
 

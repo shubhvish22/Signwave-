@@ -10,6 +10,8 @@
     <string name="focus_peek_active_hint">Focus Peek — Align hands</string>
     <string name="camera_front_switched">Front camera — Facing you</string>
     <string name="camera_back_switched">Rear camera — Point at signer</string>
+    <string name="camera_rear_unavailable">Rear camera unavailable on this device</string>
+    <string name="camera_front_unavailable">Front camera unavailable on this device</string>
     <string name="camera_mode_front">Front</string>
     <string name="camera_mode_rear">Rear</string>
     <string name="cd_switch_camera_front">Using front camera. Tap to switch to rear camera for someone in front of you.</string>
