@@ -290,6 +290,7 @@ class TranslatorScreenTest {
         composeTestRule.onNodeWithTag("reply_in_sign_pill").performClick()
         composeTestRule.waitForIdle()
 
+        composeTestRule.onNodeWithTag("asl_sign_stage").assertIsDisplayed()
         composeTestRule.onNodeWithTag("sign_reply_sheet").assertIsDisplayed()
         composeTestRule.onNodeWithTag("reply_text_input").performClick()
         uiState = uiState.copy(replyInputText = "Thank you Amy")
@@ -298,6 +299,7 @@ class TranslatorScreenTest {
         composeTestRule.onNodeWithTag("reply_send_button").performClick()
         composeTestRule.waitForIdle()
 
+        composeTestRule.onNodeWithTag("asl_sign_stage").assertIsDisplayed()
         composeTestRule.onNodeWithTag("reply_sign_transcript_box").assertIsDisplayed()
         composeTestRule.onNodeWithTag("sign_card_sign_thank_you").assertIsDisplayed()
         composeTestRule.onNodeWithTag("fingerspelled_card_AMY").assertIsDisplayed()

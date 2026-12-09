@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -79,6 +80,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
 import com.example.ui.components.AiVoiceOrb
+import com.example.ui.components.AslSignStage
 import com.example.ui.components.CameraBackdropLayer
 import com.example.ui.components.SignMeaningCapsule
 import com.example.ui.components.SignReplySheet
@@ -342,13 +344,15 @@ fun SignTranslatorContent(
         )
 
         // Layer 1 (Top Center): Floating Sign + Meaning Capsule Popup
-        SignMeaningCapsule(
-            activeSign = uiState.activeSign,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(top = 18.dp, start = 16.dp, end = 16.dp)
-        )
+        if (!uiState.isReplySheetOpen) {
+            SignMeaningCapsule(
+                activeSign = uiState.activeSign,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 18.dp, start = 16.dp, end = 16.dp)
+            )
+        }
 
         // Ephemeral non-intrusive feedback chip (copy, clear, mute, camera flip)
         AnimatedVisibility(
@@ -426,26 +430,47 @@ fun SignTranslatorContent(
             }
         }
 
-        // Layer 4: Two-Way Speak/Type -> Sign Language Transcript Panel
-        SignReplySheet(
-            visible = uiState.isReplySheetOpen,
-            replyInputText = uiState.replyInputText,
-            replySourceText = uiState.replySourceText,
-            replyGlossSummary = uiState.replyGlossSummary,
-            replyTokens = uiState.replyTokens,
-            isListening = uiState.isListeningForReply,
-            speechPartialText = uiState.speechPartialText,
-            activePlaybackStep = uiState.activePlaybackStep,
-            isPlayingSequence = uiState.isPlayingReplySequence,
-            onInputChange = onReplyInputChange,
-            onSubmitText = onSubmitReplyText,
-            onToggleListening = onToggleReplyListening,
-            onTogglePlayback = onToggleReplyPlayback,
-            onSelectStep = onSelectReplyStep,
-            onClearTranscript = onClearReplyTranscript,
-            onClose = onCloseReplySheet,
-            modifier = Modifier.align(Alignment.BottomCenter)
-        )
+        // Layer 4: Two-Way Upper ASL Stage + Speak/Type -> Sign Language Transcript Sheet
+        if (uiState.isReplySheetOpen) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .imePadding()
+            ) {
+                AslSignStage(
+                    replyTokens = uiState.replyTokens,
+                    activePlaybackStep = uiState.activePlaybackStep,
+                    isPlayingSequence = uiState.isPlayingReplySequence,
+                    onSelectStep = onSelectReplyStep,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .widthIn(max = 620.dp)
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                )
+
+                SignReplySheet(
+                    visible = true,
+                    replyInputText = uiState.replyInputText,
+                    replySourceText = uiState.replySourceText,
+                    replyGlossSummary = uiState.replyGlossSummary,
+                    replyTokens = uiState.replyTokens,
+                    isListening = uiState.isListeningForReply,
+                    speechPartialText = uiState.speechPartialText,
+                    activePlaybackStep = uiState.activePlaybackStep,
+                    isPlayingSequence = uiState.isPlayingReplySequence,
+                    onInputChange = onReplyInputChange,
+                    onSubmitText = onSubmitReplyText,
+                    onToggleListening = onToggleReplyListening,
+                    onTogglePlayback = onToggleReplyPlayback,
+                    onSelectStep = onSelectReplyStep,
+                    onClearTranscript = onClearReplyTranscript,
+                    onClose = onCloseReplySheet
+                )
+            }
+        }
     }
 }
 

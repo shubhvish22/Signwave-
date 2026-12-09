@@ -122,4 +122,23 @@ class SignLanguageTranslatorTest {
             (it as SignTranscriptToken.WordSign).definition.gloss
         })
     }
+
+    @Test
+    fun expandedFoodFamilyTravelSafetyAndNumberVocabularyMatchesWordSigns() {
+        val translator = loadTranslator()
+        val tokens = translator.translate("My sister and brother want coffee, five bus ticket")
+        val wordTokens = tokens.filterIsInstance<SignTranscriptToken.WordSign>()
+
+        assertTrue(wordTokens.any { it.definition.gloss == "MY" })
+        assertTrue(wordTokens.any { it.definition.gloss == "SISTER" })
+        assertTrue(wordTokens.any { it.definition.gloss == "BROTHER" })
+        assertTrue(wordTokens.any { it.definition.gloss == "WANT" })
+        assertTrue(wordTokens.any { it.definition.gloss == "COFFEE" })
+        assertTrue(wordTokens.any { it.definition.gloss == "5" })
+        assertTrue(wordTokens.any { it.definition.gloss == "BUS" })
+
+        wordTokens.forEach {
+            assertTrue(SignLanguageTranslator.gestureInstruction(it.definition.id).isNotBlank())
+        }
+    }
 }

@@ -1,9 +1,16 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -15,6 +22,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import com.example.ui.theme.AuroraCyan
 import com.example.ui.theme.AuroraIndigo
 import com.example.ui.theme.AuroraMint
@@ -93,9 +101,26 @@ fun AslHandIllustration(
     modifier: Modifier = Modifier,
     accentColor: Color = AuroraCyan,
     handColor: Color = Color(0xFFF6F9FF),
-    showMotionCues: Boolean = true
+    showMotionCues: Boolean = true,
+    animateMotion: Boolean = false
 ) {
     val pose = poseForSign(signId)
+    val motionPhase: Float = if (animateMotion) {
+        val transition = rememberInfiniteTransition(label = "asl_motion_$signId")
+        val phase by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * Math.PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1500, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "asl_phase"
+        )
+        phase
+    } else {
+        0f
+    }
+
     Box(modifier = modifier) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val minDim = size.minDimension
@@ -105,15 +130,40 @@ fun AslHandIllustration(
                 drawAnchorCue(pose.anchor, minDim, center, accentColor)
             }
 
-            rotate(degrees = pose.rotationDeg, pivot = center) {
-                drawHandAnatomy(
-                    pose = pose,
-                    minDim = minDim,
-                    center = center,
-                    handColor = handColor,
-                    outlineColor = Color(0xFF1E2B44),
-                    accentColor = accentColor
-                )
+            val s = sin(motionPhase.toDouble()).toFloat()
+            val c = cos(motionPhase.toDouble()).toFloat()
+            val (dx, dy, extraRot) = if (!animateMotion) {
+                Triple(0f, 0f, 0f)
+            } else {
+                when (pose.motion) {
+                    MotionCue.WAVE -> Triple(s * minDim * 0.04f, 0f, s * 10f)
+                    MotionCue.NOD, MotionCue.SNAP_CLOSE -> Triple(0f, s * minDim * 0.055f, s * 6f)
+                    MotionCue.FORWARD_FROM_CHIN, MotionCue.HEART_OUT,
+                    MotionCue.POINT_OUTWARD, MotionCue.FOREHEAD_OUT -> Triple(s * minDim * 0.055f, -s * minDim * 0.025f, 0f)
+                    MotionCue.POINT_INWARD -> Triple(-s * minDim * 0.05f, s * minDim * 0.02f, 0f)
+                    MotionCue.CIRCLE_CHEST, MotionCue.CIRCLE_AROUND -> Triple(c * minDim * 0.05f, s * minDim * 0.05f, 0f)
+                    MotionCue.LIFT_PALM -> Triple(0f, -s * minDim * 0.06f, 0f)
+                    MotionCue.SLICE_PALM -> Triple(0f, s * minDim * 0.065f, 0f)
+                    MotionCue.TAP_CHIN -> Triple(-s * minDim * 0.03f, -s * minDim * 0.045f, 0f)
+                    MotionCue.TAP_TOGETHER, MotionCue.SHAKE_BOTH -> Triple(s * minDim * 0.055f, 0f, 0f)
+                    MotionCue.J_SWEEP -> Triple(c * minDim * 0.03f, s * minDim * 0.05f, s * 5f)
+                    MotionCue.Z_ZIGZAG -> Triple(s * minDim * 0.06f, c * minDim * 0.035f, 0f)
+                    MotionCue.OPEN_FLOURISH -> Triple(0f, 0f, s * 8f)
+                    MotionCue.NONE -> Triple(0f, s * minDim * 0.015f, 0f)
+                }
+            }
+
+            translate(left = dx, top = dy) {
+                rotate(degrees = pose.rotationDeg + extraRot, pivot = center) {
+                    drawHandAnatomy(
+                        pose = pose,
+                        minDim = minDim,
+                        center = center,
+                        handColor = handColor,
+                        outlineColor = Color(0xFF1E2B44),
+                        accentColor = accentColor
+                    )
+                }
             }
 
             if (showMotionCues) {
@@ -774,25 +824,73 @@ private fun poseForSign(signId: String): AslPose = when (signId.lowercase()) {
     "sign_live" -> AslPose(FingerPosture.EXTENDED, FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.OUT, motion = MotionCue.LIFT_PALM, anchor = AnchorCue.CHEST_DOT)
     "sign_from" -> AslPose(FingerPosture.BENT, FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.ACROSS_PALM, motion = MotionCue.POINT_INWARD, anchor = AnchorCue.SECOND_HAND_FIST)
 
-    // Everyday Needs, Health, People & Time
+    // Everyday Needs, Health, People, Food, Travel & Numbers
+    "sign_wait" -> AslPose(FingerPosture.BENT, FingerPosture.BENT, FingerPosture.BENT, FingerPosture.BENT, ThumbPosture.OUT, motion = MotionCue.WAVE)
+    "sign_room" -> AslPose(FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, ThumbPosture.SIDE, motion = MotionCue.TAP_TOGETHER)
+    "sign_later" -> AslPose(FingerPosture.EXTENDED, FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.OUT, rotationDeg = 20f, motion = MotionCue.FORWARD_FROM_CHIN, anchor = AnchorCue.CHEST_DOT)
     "sign_bathroom" -> AslPose(FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.UNDER_CURLED, thumbPeekGap = 1, motion = MotionCue.SHAKE_BOTH)
     "sign_tired" -> AslPose(FingerPosture.BENT, FingerPosture.BENT, FingerPosture.BENT, FingerPosture.BENT, ThumbPosture.SIDE, rotationDeg = 22f, motion = MotionCue.NOD, anchor = AnchorCue.CHEST_DOT)
     "sign_sick" -> AslPose(FingerPosture.EXTENDED, FingerPosture.BENT, FingerPosture.EXTENDED, FingerPosture.EXTENDED, ThumbPosture.OUT, motion = MotionCue.TAP_CHIN, anchor = AnchorCue.FOREHEAD_BAR)
     "sign_doctor" -> AslPose(FingerPosture.EXTENDED, FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.UNDER_CURLED, thumbPeekGap = 2, motion = MotionCue.TAP_TOGETHER, anchor = AnchorCue.BASE_PALM)
     "sign_hospital" -> AslPose(FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.ACROSS_PALM, rotationDeg = -60f, motion = MotionCue.Z_ZIGZAG)
+    "sign_medicine" -> AslPose(FingerPosture.EXTENDED, FingerPosture.BENT, FingerPosture.EXTENDED, FingerPosture.EXTENDED, ThumbPosture.OUT, motion = MotionCue.CIRCLE_AROUND, anchor = AnchorCue.BASE_PALM)
+    "sign_police" -> AslPose(FingerPosture.BENT, FingerPosture.BENT, FingerPosture.BENT, FingerPosture.BENT, ThumbPosture.OUT, cCurve = true, anchor = AnchorCue.CHEST_DOT)
+    "sign_danger" -> AslPose(FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.OUT, motion = MotionCue.LIFT_PALM, anchor = AnchorCue.SECOND_HAND_FIST)
+    "sign_safe" -> AslPose(FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.ACROSS_PALM, motion = MotionCue.OPEN_FLOURISH, anchor = AnchorCue.CHEST_DOT)
+    "sign_careful" -> AslPose(FingerPosture.EXTENDED, FingerPosture.SPREAD, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.PINCH_INDEX, motion = MotionCue.NOD, anchor = AnchorCue.SECOND_HAND_FIST)
+    "sign_car" -> AslPose(FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.ACROSS_PALM, motion = MotionCue.SHAKE_BOTH)
+    "sign_bus" -> AslPose(FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, ThumbPosture.ACROSS_PALM, rotationDeg = -20f, motion = MotionCue.POINT_INWARD)
+    "sign_train" -> AslPose(FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.ACROSS_PALM, rotationDeg = -70f, motion = MotionCue.SHAKE_BOTH, anchor = AnchorCue.BASE_PALM)
     "sign_phone" -> AslPose(FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.EXTENDED, ThumbPosture.OUT, rotationDeg = 20f, motion = MotionCue.TAP_CHIN, anchor = AnchorCue.CHIN_BAR)
     "sign_money" -> AslPose(FingerPosture.PINCHED, FingerPosture.PINCHED, FingerPosture.PINCHED, FingerPosture.PINCHED, ThumbPosture.PINCH_INDEX, motion = MotionCue.TAP_TOGETHER, anchor = AnchorCue.BASE_PALM)
+    "sign_buy" -> AslPose(FingerPosture.PINCHED, FingerPosture.PINCHED, FingerPosture.PINCHED, FingerPosture.PINCHED, ThumbPosture.PINCH_INDEX, motion = MotionCue.FORWARD_FROM_CHIN, anchor = AnchorCue.BASE_PALM)
+    "sign_read" -> AslPose(FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.ACROSS_PALM, rotationDeg = 148f, motion = MotionCue.NOD, anchor = AnchorCue.BASE_PALM)
+    "sign_write" -> AslPose(FingerPosture.PINCHED, FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.PINCH_INDEX, motion = MotionCue.Z_ZIGZAG, anchor = AnchorCue.BASE_PALM)
+    "sign_book" -> AslPose(FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, ThumbPosture.SIDE, motion = MotionCue.OPEN_FLOURISH, anchor = AnchorCue.BASE_PALM)
+    "sign_hungry" -> AslPose(FingerPosture.BENT, FingerPosture.BENT, FingerPosture.BENT, FingerPosture.BENT, ThumbPosture.OUT, cCurve = true, motion = MotionCue.NOD, anchor = AnchorCue.CHEST_DOT)
+    "sign_coffee" -> AslPose(FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.ACROSS_PALM, motion = MotionCue.CIRCLE_AROUND, anchor = AnchorCue.SECOND_HAND_FIST)
+    "sign_tea" -> AslPose(FingerPosture.PINCHED, FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.SPREAD, ThumbPosture.PINCH_INDEX, motion = MotionCue.CIRCLE_AROUND, anchor = AnchorCue.SECOND_HAND_FIST)
+    "sign_milk" -> AslPose(FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.ACROSS_PALM, motion = MotionCue.SNAP_CLOSE)
+    "sign_bread" -> AslPose(FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, ThumbPosture.SIDE, motion = MotionCue.SLICE_PALM, anchor = AnchorCue.SECOND_HAND_FIST)
+    "sign_fruit" -> AslPose(FingerPosture.PINCHED, FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.SPREAD, ThumbPosture.PINCH_INDEX, motion = MotionCue.TAP_CHIN, anchor = AnchorCue.CHIN_BAR)
+    "sign_sweet" -> AslPose(FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.ACROSS_PALM, motion = MotionCue.TAP_CHIN, anchor = AnchorCue.CHIN_BAR)
     "sign_sleep" -> AslPose(FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.SPREAD, ThumbPosture.OUT, motion = MotionCue.SNAP_CLOSE, anchor = AnchorCue.CHIN_BAR)
     "sign_feel" -> AslPose(FingerPosture.EXTENDED, FingerPosture.BENT, FingerPosture.EXTENDED, FingerPosture.EXTENDED, ThumbPosture.OUT, motion = MotionCue.LIFT_PALM, anchor = AnchorCue.CHEST_DOT)
+    "sign_angry" -> AslPose(FingerPosture.BENT, FingerPosture.BENT, FingerPosture.BENT, FingerPosture.BENT, ThumbPosture.OUT, motion = MotionCue.LIFT_PALM, anchor = AnchorCue.CHEST_DOT)
+    "sign_scared" -> AslPose(FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.SPREAD, ThumbPosture.OUT, motion = MotionCue.OPEN_FLOURISH, anchor = AnchorCue.CHEST_DOT)
+    "sign_excited" -> AslPose(FingerPosture.EXTENDED, FingerPosture.BENT, FingerPosture.EXTENDED, FingerPosture.EXTENDED, ThumbPosture.OUT, motion = MotionCue.CIRCLE_CHEST, anchor = AnchorCue.CHEST_DOT)
+    "sign_beautiful" -> AslPose(FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.SPREAD, ThumbPosture.OUT, motion = MotionCue.CIRCLE_AROUND, anchor = AnchorCue.CHIN_BAR)
     "sign_problem" -> AslPose(FingerPosture.BENT, FingerPosture.BENT, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.ACROSS_PALM, motion = MotionCue.TAP_TOGETHER, anchor = AnchorCue.SECOND_HAND_FIST)
     "sign_right" -> AslPose(FingerPosture.EXTENDED, FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.ACROSS_PALM, motion = MotionCue.NOD)
     "sign_wrong" -> AslPose(FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.EXTENDED, ThumbPosture.OUT, motion = MotionCue.TAP_CHIN, anchor = AnchorCue.CHIN_BAR)
     "sign_hot" -> AslPose(FingerPosture.BENT, FingerPosture.BENT, FingerPosture.BENT, FingerPosture.BENT, ThumbPosture.OUT, motion = MotionCue.FORWARD_FROM_CHIN, anchor = AnchorCue.CHIN_BAR)
     "sign_cold" -> AslPose(FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.ACROSS_PALM, motion = MotionCue.SHAKE_BOTH)
+    "sign_big" -> AslPose(FingerPosture.EXTENDED, FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.OUT, motion = MotionCue.OPEN_FLOURISH)
+    "sign_small" -> AslPose(FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, ThumbPosture.SIDE, motion = MotionCue.TAP_TOGETHER)
+    "sign_fast" -> AslPose(FingerPosture.EXTENDED, FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.OUT, motion = MotionCue.SNAP_CLOSE)
+    "sign_slow" -> AslPose(FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, ThumbPosture.SIDE, motion = MotionCue.LIFT_PALM, anchor = AnchorCue.BASE_PALM)
+    "sign_easy" -> AslPose(FingerPosture.BENT, FingerPosture.BENT, FingerPosture.BENT, FingerPosture.BENT, ThumbPosture.SIDE, motion = MotionCue.LIFT_PALM, anchor = AnchorCue.BASE_PALM)
+    "sign_hard" -> AslPose(FingerPosture.BENT, FingerPosture.BENT, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.ACROSS_PALM, motion = MotionCue.SLICE_PALM, anchor = AnchorCue.SECOND_HAND_FIST)
+    "sign_new" -> AslPose(FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, ThumbPosture.OUT, motion = MotionCue.LIFT_PALM, anchor = AnchorCue.BASE_PALM)
+    "sign_old" -> AslPose(FingerPosture.BENT, FingerPosture.BENT, FingerPosture.BENT, FingerPosture.BENT, ThumbPosture.OUT, cCurve = true, motion = MotionCue.NOD, anchor = AnchorCue.CHIN_BAR)
+    "sign_clean" -> AslPose(FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, ThumbPosture.SIDE, motion = MotionCue.FORWARD_FROM_CHIN, anchor = AnchorCue.BASE_PALM)
+    "sign_dirty" -> AslPose(FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.SPREAD, ThumbPosture.OUT, rotationDeg = 18f, motion = MotionCue.SHAKE_BOTH, anchor = AnchorCue.CHIN_BAR)
     "sign_morning" -> AslPose(FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, ThumbPosture.SIDE, motion = MotionCue.LIFT_PALM, anchor = AnchorCue.BASE_PALM)
     "sign_night" -> AslPose(FingerPosture.BENT, FingerPosture.BENT, FingerPosture.BENT, FingerPosture.BENT, ThumbPosture.SIDE, rotationDeg = 35f, motion = MotionCue.NOD, anchor = AnchorCue.BASE_PALM)
     "sign_mother" -> AslPose(FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.SPREAD, ThumbPosture.OUT, motion = MotionCue.TAP_CHIN, anchor = AnchorCue.CHIN_BAR)
     "sign_father" -> AslPose(FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.SPREAD, ThumbPosture.OUT, motion = MotionCue.TAP_CHIN, anchor = AnchorCue.FOREHEAD_BAR)
+    "sign_brother" -> AslPose(FingerPosture.EXTENDED, FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.OUT, motion = MotionCue.NOD, anchor = AnchorCue.FOREHEAD_BAR)
+    "sign_sister" -> AslPose(FingerPosture.EXTENDED, FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.OUT, motion = MotionCue.NOD, anchor = AnchorCue.CHIN_BAR)
+    "sign_baby" -> AslPose(FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, ThumbPosture.SIDE, motion = MotionCue.SHAKE_BOTH, anchor = AnchorCue.BASE_PALM)
+    "sign_child" -> AslPose(FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, ThumbPosture.SIDE, rotationDeg = 20f, motion = MotionCue.NOD)
+    "sign_boy" -> AslPose(FingerPosture.PINCHED, FingerPosture.PINCHED, FingerPosture.PINCHED, FingerPosture.PINCHED, ThumbPosture.PINCH_INDEX, motion = MotionCue.SNAP_CLOSE, anchor = AnchorCue.FOREHEAD_BAR)
+    "sign_girl" -> AslPose(FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.SIDE, motion = MotionCue.FORWARD_FROM_CHIN, anchor = AnchorCue.CHIN_BAR)
+    "sign_man" -> AslPose(FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.SPREAD, ThumbPosture.OUT, motion = MotionCue.NOD, anchor = AnchorCue.FOREHEAD_BAR)
+    "sign_woman" -> AslPose(FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.SPREAD, ThumbPosture.OUT, motion = MotionCue.NOD, anchor = AnchorCue.CHIN_BAR)
+    "sign_husband" -> AslPose(FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, ThumbPosture.SIDE, motion = MotionCue.TAP_TOGETHER, anchor = AnchorCue.FOREHEAD_BAR)
+    "sign_wife" -> AslPose(FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, ThumbPosture.SIDE, motion = MotionCue.TAP_TOGETHER, anchor = AnchorCue.CHIN_BAR)
+    "sign_teacher" -> AslPose(FingerPosture.PINCHED, FingerPosture.PINCHED, FingerPosture.PINCHED, FingerPosture.PINCHED, ThumbPosture.PINCH_INDEX, motion = MotionCue.FOREHEAD_OUT, anchor = AnchorCue.FOREHEAD_BAR)
+    "sign_student" -> AslPose(FingerPosture.PINCHED, FingerPosture.PINCHED, FingerPosture.PINCHED, FingerPosture.PINCHED, ThumbPosture.PINCH_INDEX, motion = MotionCue.LIFT_PALM, anchor = AnchorCue.BASE_PALM)
     "sign_question" -> AslPose(FingerPosture.EXTENDED, FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.ACROSS_PALM, motion = MotionCue.J_SWEEP)
     "sign_answer" -> AslPose(FingerPosture.EXTENDED, FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.ACROSS_PALM, rotationDeg = 22f, motion = MotionCue.FORWARD_FROM_CHIN, anchor = AnchorCue.CHIN_BAR)
     "sign_remember" -> AslPose(FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.OUT, motion = MotionCue.FOREHEAD_OUT, anchor = AnchorCue.FOREHEAD_BAR)
@@ -801,8 +899,25 @@ private fun poseForSign(signId: String): AslPose = when (signId.lowercase()) {
     "sign_take" -> AslPose(FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.SPREAD, ThumbPosture.OUT, motion = MotionCue.SNAP_CLOSE)
     "sign_open" -> AslPose(FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, ThumbPosture.SIDE, motion = MotionCue.OPEN_FLOURISH)
     "sign_close" -> AslPose(FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, ThumbPosture.SIDE, motion = MotionCue.TAP_TOGETHER)
+    "sign_walk" -> AslPose(FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.EXTENDED, ThumbPosture.SIDE, rotationDeg = 20f, motion = MotionCue.SHAKE_BOTH)
+    "sign_run" -> AslPose(FingerPosture.EXTENDED, FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.OUT, rotationDeg = -45f, motion = MotionCue.POINT_OUTWARD)
+    "sign_sit" -> AslPose(FingerPosture.EXTENDED, FingerPosture.EXTENDED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.ACROSS_PALM, rotationDeg = -65f, motion = MotionCue.NOD, anchor = AnchorCue.BASE_PALM)
+    "sign_stand" -> AslPose(FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.ACROSS_PALM, rotationDeg = 180f, anchor = AnchorCue.BASE_PALM)
     "sign_same" -> AslPose(FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.EXTENDED, ThumbPosture.OUT, motion = MotionCue.TAP_TOGETHER)
     "sign_different" -> AslPose(FingerPosture.EXTENDED, FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.ACROSS_PALM, motion = MotionCue.OPEN_FLOURISH)
+    "sign_birthday" -> AslPose(FingerPosture.EXTENDED, FingerPosture.BENT, FingerPosture.EXTENDED, FingerPosture.EXTENDED, ThumbPosture.OUT, motion = MotionCue.TAP_CHIN, anchor = AnchorCue.CHEST_DOT)
+    "sign_congrats" -> AslPose(FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.SIDE, motion = MotionCue.SHAKE_BOTH)
+    "sign_num_0" -> AslPose(FingerPosture.PINCHED, FingerPosture.PINCHED, FingerPosture.PINCHED, FingerPosture.PINCHED, ThumbPosture.PINCH_INDEX, oRing = true)
+    "sign_num_1" -> AslPose(FingerPosture.EXTENDED, FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.ACROSS_PALM)
+    "sign_num_2" -> AslPose(FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.ACROSS_PALM)
+    "sign_num_3" -> AslPose(FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.OUT)
+    "sign_num_4" -> AslPose(FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.SPREAD, ThumbPosture.ACROSS_PALM)
+    "sign_num_5" -> AslPose(FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.SPREAD, ThumbPosture.OUT)
+    "sign_num_6" -> AslPose(FingerPosture.SPREAD, FingerPosture.EXTENDED, FingerPosture.SPREAD, FingerPosture.PINCHED, ThumbPosture.PINCH_INDEX)
+    "sign_num_7" -> AslPose(FingerPosture.SPREAD, FingerPosture.EXTENDED, FingerPosture.PINCHED, FingerPosture.SPREAD, ThumbPosture.PINCH_INDEX)
+    "sign_num_8" -> AslPose(FingerPosture.SPREAD, FingerPosture.PINCHED, FingerPosture.SPREAD, FingerPosture.SPREAD, ThumbPosture.PINCH_INDEX)
+    "sign_num_9" -> AslPose(FingerPosture.PINCHED, FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.SPREAD, ThumbPosture.PINCH_INDEX)
+    "sign_num_10" -> AslPose(FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, FingerPosture.CURLED, ThumbPosture.OUT, motion = MotionCue.SHAKE_BOTH)
 
     else -> AslPose(FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.SPREAD, FingerPosture.SPREAD, ThumbPosture.OUT)
 }

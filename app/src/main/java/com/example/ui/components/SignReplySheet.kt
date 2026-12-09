@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -52,10 +51,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,9 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.SignDefinition
-import com.example.ml.SignLanguageTranslator
 import com.example.ml.SignTranscriptToken
-import kotlinx.coroutines.delay
 import com.example.ui.theme.AuroraCyan
 import com.example.ui.theme.AuroraIndigo
 import com.example.ui.theme.AuroraMint
@@ -135,9 +128,8 @@ fun SignReplySheet(
                 .background(Color(0xF00B111E))
                 .border(1.dp, GlassCapsuleBorder, sheetShape)
                 .navigationBarsPadding()
-                .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 16.dp)
+                .padding(horizontal = 18.dp, vertical = 14.dp)
                 .testTag("sign_reply_sheet")
         ) {
             // Header row
@@ -326,16 +318,6 @@ fun SignReplySheet(
                             }
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    val spotlightIndex = (activePlaybackStep ?: 0).coerceIn(0, replyTokens.lastIndex)
-                    ActiveSignSpotlightCard(
-                        token = replyTokens[spotlightIndex],
-                        stepIndex = spotlightIndex,
-                        totalSteps = replyTokens.size,
-                        isPlayingSequence = isPlayingSequence
-                    )
 
                     Spacer(modifier = Modifier.height(10.dp))
 
@@ -609,188 +591,6 @@ private fun FingerspelledWordCard(
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = AuroraMint
                             )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ActiveSignSpotlightCard(
-    token: SignTranscriptToken,
-    stepIndex: Int,
-    totalSteps: Int,
-    isPlayingSequence: Boolean
-) {
-    val accentColor = when (token) {
-        is SignTranscriptToken.WordSign -> AuroraCyan
-        is SignTranscriptToken.FingerspelledWord -> AuroraMint
-    }
-    val shape = RoundedCornerShape(16.dp)
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        accentColor.copy(alpha = 0.16f),
-                        AuroraIndigo.copy(alpha = 0.20f)
-                    )
-                )
-            )
-            .border(1.dp, accentColor.copy(alpha = 0.50f), shape)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-            .testTag("reply_spotlight_card")
-    ) {
-        when (token) {
-            is SignTranscriptToken.WordSign -> {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(64.dp)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.linearGradient(
-                                listOf(AuroraCyan.copy(alpha = 0.34f), AuroraIndigo.copy(alpha = 0.42f))
-                            )
-                        )
-                        .border(1.dp, AuroraCyan.copy(alpha = 0.60f), CircleShape)
-                ) {
-                    AslHandIllustration(
-                        signId = token.definition.id,
-                        modifier = Modifier.size(48.dp),
-                        accentColor = AuroraCyan
-                    )
-                }
-
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = token.definition.gloss.uppercase(),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = GlassTextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = stringResource(R.string.reply_step_counter, stepIndex + 1, totalSteps),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = accentColor
-                        )
-                    }
-                    Text(
-                        text = SignLanguageTranslator.gestureInstruction(token.definition.id),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = GlassTextSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            is SignTranscriptToken.FingerspelledWord -> {
-                var activeLetterIndex by remember(token.word) { mutableIntStateOf(0) }
-                LaunchedEffect(token.word, isPlayingSequence) {
-                    if (isPlayingSequence && token.letters.size > 1) {
-                        while (true) {
-                            delay(420L)
-                            activeLetterIndex = (activeLetterIndex + 1) % token.letters.size
-                        }
-                    } else {
-                        activeLetterIndex = 0
-                    }
-                }
-                val safeLetterIdx = activeLetterIndex.coerceIn(0, (token.letters.size - 1).coerceAtLeast(0))
-                val currentLetter = token.letters.getOrNull(safeLetterIdx)
-
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                    modifier = Modifier
-                        .size(64.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(AuroraMint.copy(alpha = 0.18f))
-                        .border(1.dp, AuroraMint.copy(alpha = 0.60f), RoundedCornerShape(16.dp))
-                        .padding(4.dp)
-                ) {
-                    AslHandIllustration(
-                        signId = currentLetter?.id ?: "letter_a",
-                        modifier = Modifier.size(38.dp),
-                        accentColor = AuroraMint
-                    )
-                    Text(
-                        text = currentLetter?.gloss ?: "?",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = AuroraMint
-                    )
-                }
-
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = token.letters.joinToString("-") { it.gloss },
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = GlassTextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = stringResource(R.string.reply_step_counter, stepIndex + 1, totalSteps),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = accentColor
-                        )
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.horizontalScroll(rememberScrollState())
-                    ) {
-                        token.letters.forEachIndexed { letterIdx, letter ->
-                            val selected = letterIdx == safeLetterIdx
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(
-                                        if (selected) AuroraMint.copy(alpha = 0.24f) else GlassCapsuleFill
-                                    )
-                                    .border(
-                                        1.dp,
-                                        if (selected) AuroraMint else GlassCapsuleBorder,
-                                        RoundedCornerShape(8.dp)
-                                    )
-                                    .clickable { activeLetterIndex = letterIdx }
-                                    .padding(horizontal = 4.dp, vertical = 3.dp)
-                            ) {
-                                AslHandIllustration(
-                                    signId = letter.id,
-                                    modifier = Modifier.size(20.dp),
-                                    accentColor = AuroraMint,
-                                    showMotionCues = false
-                                )
-                                Text(
-                                    text = letter.gloss,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = if (selected) AuroraMint else GlassTextSecondary
-                                )
-                            }
                         }
                     }
                 }

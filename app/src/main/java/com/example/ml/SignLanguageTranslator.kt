@@ -18,8 +18,8 @@ sealed interface SignTranscriptToken {
 /**
  * Offline English text/speech -> ASL Sign Language Transcript converter.
  * Performs greedy multi-word phrase matching against [SignDictionaryRepository] plus
- * an expanded conversational ASL lexicon, omits English copulas/articles not signed in ASL,
- * and falls back to ASL fingerspelling handshapes for names and uncommon words.
+ * 120+ everyday conversational ASL signs, omits English copulas/articles not signed in ASL,
+ * and falls back to ASL fingerspelling handshapes for proper names and rare words.
  */
 class SignLanguageTranslator(
     private val dictionary: SignDictionaryRepository
@@ -37,6 +37,7 @@ class SignLanguageTranslator(
         listOf("how", "are", "you") to "sign_how",
         listOf("what", "is", "your") to "sign_what",
         listOf("where", "is", "the") to "sign_where",
+        listOf("see", "you", "later") to "sign_later",
         listOf("i", "love", "you") to "sign_love",
         listOf("love", "you") to "sign_love",
         listOf("thank", "you") to "sign_thank_you",
@@ -45,8 +46,14 @@ class SignLanguageTranslator(
         listOf("got", "it") to "sign_ok",
         listOf("meet", "you") to "sign_nice_meet_you",
         listOf("no", "problem") to "sign_ok",
+        listOf("take", "care") to "sign_careful",
+        listOf("dont", "worry") to "sign_peace",
         listOf("good", "morning") to "sign_morning",
+        listOf("good", "afternoon") to "sign_today",
+        listOf("good", "evening") to "sign_night",
         listOf("good", "night") to "sign_night",
+        listOf("how", "much") to "sign_money",
+        listOf("what", "time") to "sign_time",
 
         // Core dictionary signs & synonyms
         listOf("hello") to "sign_hello",
@@ -69,7 +76,7 @@ class SignLanguageTranslator(
         listOf("drink") to "sign_water",
         listOf("thirsty") to "sign_water",
         listOf("stop") to "sign_stop",
-        listOf("wait") to "sign_stop",
+        listOf("wait") to "sign_wait",
         listOf("yes") to "sign_yes",
         listOf("yeah") to "sign_yes",
         listOf("yup") to "sign_yes",
@@ -93,7 +100,7 @@ class SignLanguageTranslator(
         listOf("peace") to "sign_peace",
         listOf("calm") to "sign_peace",
 
-        // Expanded everyday conversational ASL vocabulary
+        // Pronouns, Questions & Conversation
         listOf("tell") to "sign_tell",
         listOf("say") to "sign_tell",
         listOf("speak") to "sign_tell",
@@ -134,23 +141,19 @@ class SignLanguageTranslator(
         listOf("study") to "sign_learn",
         listOf("work") to "sign_work",
         listOf("job") to "sign_work",
+        listOf("office") to "sign_work",
         listOf("home") to "sign_home",
         listOf("house") to "sign_home",
+        listOf("room") to "sign_room",
         listOf("family") to "sign_family",
         listOf("parents") to "sign_family",
         listOf("friend") to "sign_friend",
         listOf("friends") to "sign_friend",
-        listOf("eat") to "sign_eat",
-        listOf("food") to "sign_eat",
-        listOf("hungry") to "sign_eat",
-        listOf("happy") to "sign_happy",
-        listOf("glad") to "sign_happy",
-        listOf("sad") to "sign_sad",
-        listOf("upset") to "sign_sad",
         listOf("come") to "sign_come",
         listOf("here") to "sign_come",
         listOf("go") to "sign_go",
         listOf("going") to "sign_go",
+        listOf("leave") to "sign_go",
         listOf("see") to "sign_see",
         listOf("look") to "sign_see",
         listOf("watch") to "sign_see",
@@ -166,6 +169,7 @@ class SignLanguageTranslator(
         listOf("today") to "sign_today",
         listOf("now") to "sign_today",
         listOf("tomorrow") to "sign_tomorrow",
+        listOf("later") to "sign_later",
         listOf("morning") to "sign_morning",
         listOf("night") to "sign_night",
         listOf("evening") to "sign_night",
@@ -182,10 +186,56 @@ class SignLanguageTranslator(
         listOf("stay") to "sign_live",
         listOf("from") to "sign_from",
 
-        // Everyday Essentials, Health, People & Actions
+        // People & Family
+        listOf("mother") to "sign_mother",
+        listOf("mom") to "sign_mother",
+        listOf("mama") to "sign_mother",
+        listOf("father") to "sign_father",
+        listOf("dad") to "sign_father",
+        listOf("papa") to "sign_father",
+        listOf("brother") to "sign_brother",
+        listOf("sister") to "sign_sister",
+        listOf("baby") to "sign_baby",
+        listOf("child") to "sign_child",
+        listOf("kid") to "sign_child",
+        listOf("children") to "sign_child",
+        listOf("boy") to "sign_boy",
+        listOf("girl") to "sign_girl",
+        listOf("man") to "sign_man",
+        listOf("woman") to "sign_woman",
+        listOf("husband") to "sign_husband",
+        listOf("wife") to "sign_wife",
+        listOf("teacher") to "sign_teacher",
+        listOf("student") to "sign_student",
+
+        // Food, Drink & Daily Life
+        listOf("eat") to "sign_eat",
+        listOf("food") to "sign_eat",
+        listOf("hungry") to "sign_hungry",
+        listOf("coffee") to "sign_coffee",
+        listOf("tea") to "sign_tea",
+        listOf("milk") to "sign_milk",
+        listOf("bread") to "sign_bread",
+        listOf("fruit") to "sign_fruit",
+        listOf("sweet") to "sign_sweet",
         listOf("bathroom") to "sign_bathroom",
         listOf("restroom") to "sign_bathroom",
         listOf("toilet") to "sign_bathroom",
+        listOf("sleep") to "sign_sleep",
+        listOf("bed") to "sign_sleep",
+        listOf("phone") to "sign_phone",
+        listOf("call") to "sign_phone",
+        listOf("money") to "sign_money",
+        listOf("pay") to "sign_money",
+        listOf("cost") to "sign_money",
+        listOf("buy") to "sign_buy",
+        listOf("shop") to "sign_buy",
+        listOf("store") to "sign_buy",
+        listOf("read") to "sign_read",
+        listOf("write") to "sign_write",
+        listOf("book") to "sign_book",
+
+        // Health, Safety & Travel
         listOf("tired") to "sign_tired",
         listOf("exhausted") to "sign_tired",
         listOf("sick") to "sign_sick",
@@ -195,31 +245,33 @@ class SignLanguageTranslator(
         listOf("doctor") to "sign_doctor",
         listOf("hospital") to "sign_hospital",
         listOf("clinic") to "sign_hospital",
-        listOf("phone") to "sign_phone",
-        listOf("call") to "sign_phone",
-        listOf("money") to "sign_money",
-        listOf("pay") to "sign_money",
-        listOf("cost") to "sign_money",
-        listOf("sleep") to "sign_sleep",
-        listOf("bed") to "sign_sleep",
+        listOf("medicine") to "sign_medicine",
+        listOf("police") to "sign_police",
+        listOf("danger") to "sign_danger",
+        listOf("emergency") to "sign_danger",
+        listOf("safe") to "sign_safe",
+        listOf("careful") to "sign_careful",
+        listOf("car") to "sign_car",
+        listOf("drive") to "sign_car",
+        listOf("bus") to "sign_bus",
+        listOf("train") to "sign_train",
+
+        // Feelings, Actions & Descriptions
+        listOf("happy") to "sign_happy",
+        listOf("glad") to "sign_happy",
+        listOf("sad") to "sign_sad",
+        listOf("upset") to "sign_sad",
+        listOf("angry") to "sign_angry",
+        listOf("mad") to "sign_angry",
+        listOf("scared") to "sign_scared",
+        listOf("afraid") to "sign_scared",
+        listOf("excited") to "sign_excited",
         listOf("feel") to "sign_feel",
         listOf("feeling") to "sign_feel",
+        listOf("beautiful") to "sign_beautiful",
+        listOf("pretty") to "sign_beautiful",
         listOf("problem") to "sign_problem",
         listOf("issue") to "sign_problem",
-        listOf("right") to "sign_right",
-        listOf("correct") to "sign_right",
-        listOf("wrong") to "sign_wrong",
-        listOf("mistake") to "sign_wrong",
-        listOf("hot") to "sign_hot",
-        listOf("warm") to "sign_hot",
-        listOf("cold") to "sign_cold",
-        listOf("cool") to "sign_cold",
-        listOf("mother") to "sign_mother",
-        listOf("mom") to "sign_mother",
-        listOf("mama") to "sign_mother",
-        listOf("father") to "sign_father",
-        listOf("dad") to "sign_father",
-        listOf("papa") to "sign_father",
         listOf("question") to "sign_question",
         listOf("ask") to "sign_question",
         listOf("answer") to "sign_answer",
@@ -232,13 +284,55 @@ class SignLanguageTranslator(
         listOf("open") to "sign_open",
         listOf("close") to "sign_close",
         listOf("shut") to "sign_close",
+        listOf("walk") to "sign_walk",
+        listOf("run") to "sign_run",
+        listOf("sit") to "sign_sit",
+        listOf("stand") to "sign_stand",
+        listOf("right") to "sign_right",
+        listOf("correct") to "sign_right",
+        listOf("wrong") to "sign_wrong",
+        listOf("mistake") to "sign_wrong",
+        listOf("hot") to "sign_hot",
+        listOf("warm") to "sign_hot",
+        listOf("cold") to "sign_cold",
+        listOf("cool") to "sign_cold",
+        listOf("big") to "sign_big",
+        listOf("large") to "sign_big",
+        listOf("small") to "sign_small",
+        listOf("little") to "sign_small",
+        listOf("fast") to "sign_fast",
+        listOf("quick") to "sign_fast",
+        listOf("slow") to "sign_slow",
+        listOf("easy") to "sign_easy",
+        listOf("hard") to "sign_hard",
+        listOf("difficult") to "sign_hard",
+        listOf("new") to "sign_new",
+        listOf("old") to "sign_old",
+        listOf("clean") to "sign_clean",
+        listOf("dirty") to "sign_dirty",
         listOf("same") to "sign_same",
         listOf("similar") to "sign_same",
-        listOf("different") to "sign_different"
+        listOf("different") to "sign_different",
+        listOf("birthday") to "sign_birthday",
+        listOf("congratulations") to "sign_congrats",
+
+        // Numbers as spoken words
+        listOf("zero") to "sign_num_0",
+        listOf("one") to "sign_num_1",
+        listOf("two") to "sign_num_2",
+        listOf("three") to "sign_num_3",
+        listOf("four") to "sign_num_4",
+        listOf("five") to "sign_num_5",
+        listOf("six") to "sign_num_6",
+        listOf("seven") to "sign_num_7",
+        listOf("eight") to "sign_num_8",
+        listOf("nine") to "sign_num_9",
+        listOf("ten") to "sign_num_10"
     )
 
     private val conversationalSigns: Map<String, SignDefinition> = listOf(
         convSign("sign_welcome", "WELCOME", "Warm welcome", "Greetings", true),
+        convSign("sign_wait", "WAIT", "Wait a moment", "Conversation", true),
         convSign("sign_bad", "BAD", "Not good / Bad", "Conversation", true),
         convSign("sign_tell", "TELL", "Share / Speak", "Conversation", true),
         convSign("sign_me", "ME / I", "Referring to self", "Pronouns", false),
@@ -261,11 +355,23 @@ class SignLanguageTranslator(
         convSign("sign_learn", "LEARN", "Study / Learn", "Conversation", true),
         convSign("sign_work", "WORK", "Job / Task", "Daily Life", true),
         convSign("sign_home", "HOME", "Home / Residence", "Daily Life", false),
+        convSign("sign_room", "ROOM", "Room / Space", "Daily Life", true),
         convSign("sign_family", "FAMILY", "Family members", "People", true),
         convSign("sign_friend", "FRIEND", "Close friend", "People", true),
-        convSign("sign_eat", "EAT / FOOD", "Meal / Hungry", "Daily Life", true),
+        convSign("sign_eat", "EAT / FOOD", "Meal / Food", "Daily Life", true),
+        convSign("sign_hungry", "HUNGRY", "Wanting food", "Daily Life", true),
+        convSign("sign_coffee", "COFFEE", "Coffee drink", "Daily Life", true),
+        convSign("sign_tea", "TEA", "Tea drink", "Daily Life", true),
+        convSign("sign_milk", "MILK", "Milk drink", "Daily Life", true),
+        convSign("sign_bread", "BREAD", "Bread / Loaf", "Daily Life", true),
+        convSign("sign_fruit", "FRUIT", "Fresh fruit", "Daily Life", true),
+        convSign("sign_sweet", "SWEET", "Sweet taste", "Daily Life", true),
         convSign("sign_happy", "HAPPY", "Joyful feeling", "Feelings", true),
         convSign("sign_sad", "SAD", "Feeling down", "Feelings", true),
+        convSign("sign_angry", "ANGRY", "Upset / Angry", "Feelings", true),
+        convSign("sign_scared", "SCARED", "Afraid / Scared", "Feelings", true),
+        convSign("sign_excited", "EXCITED", "Eager / Excited", "Feelings", true),
+        convSign("sign_beautiful", "BEAUTIFUL", "Lovely / Pretty", "Description", true),
         convSign("sign_come", "COME", "Come toward me", "Actions", true),
         convSign("sign_go", "GO", "Move / Head out", "Actions", true),
         convSign("sign_see", "SEE", "Look / Notice", "Actions", true),
@@ -275,6 +381,7 @@ class SignLanguageTranslator(
         convSign("sign_time", "TIME", "Time / Clock", "Time", true),
         convSign("sign_today", "TODAY / NOW", "Right now / Today", "Time", true),
         convSign("sign_tomorrow", "TOMORROW", "Next day", "Time", true),
+        convSign("sign_later", "LATER", "Afterward / Later", "Time", true),
         convSign("sign_morning", "MORNING", "Morning time", "Time", true),
         convSign("sign_night", "NIGHT", "Evening / Night", "Time", true),
         convSign("sign_we", "WE / US", "You and me", "Pronouns", true),
@@ -288,8 +395,20 @@ class SignLanguageTranslator(
         convSign("sign_sick", "SICK / HURT", "Unwell or in pain", "Health", true),
         convSign("sign_doctor", "DOCTOR", "Doctor / Medical", "Health", true),
         convSign("sign_hospital", "HOSPITAL", "Hospital / Clinic", "Health", true),
+        convSign("sign_medicine", "MEDICINE", "Medicine / Care", "Health", true),
+        convSign("sign_police", "POLICE", "Police / Officer", "Safety", false),
+        convSign("sign_danger", "DANGER", "Hazard / Emergency", "Safety", true),
+        convSign("sign_safe", "SAFE", "Safe / Protected", "Safety", true),
+        convSign("sign_careful", "CAREFUL", "Be careful", "Safety", true),
+        convSign("sign_car", "CAR / DRIVE", "Vehicle / Drive", "Travel", true),
+        convSign("sign_bus", "BUS", "Public bus", "Travel", true),
+        convSign("sign_train", "TRAIN", "Train / Rail", "Travel", true),
         convSign("sign_phone", "PHONE / CALL", "Phone or call", "Daily Life", true),
         convSign("sign_money", "MONEY / PAY", "Money or payment", "Daily Life", true),
+        convSign("sign_buy", "BUY / SHOP", "Purchase / Store", "Daily Life", true),
+        convSign("sign_read", "READ", "Read text", "Actions", true),
+        convSign("sign_write", "WRITE", "Write down", "Actions", true),
+        convSign("sign_book", "BOOK", "Book / Notebook", "Daily Life", true),
         convSign("sign_sleep", "SLEEP", "Sleep / Bed", "Daily Life", true),
         convSign("sign_feel", "FEEL", "Emotion / Sensation", "Feelings", true),
         convSign("sign_problem", "PROBLEM", "Issue / Trouble", "Conversation", true),
@@ -297,8 +416,30 @@ class SignLanguageTranslator(
         convSign("sign_wrong", "WRONG", "Incorrect / Mistake", "Conversation", true),
         convSign("sign_hot", "HOT", "High temperature", "Daily Life", true),
         convSign("sign_cold", "COLD", "Chilly / Cold", "Daily Life", true),
+        convSign("sign_big", "BIG", "Large size", "Description", true),
+        convSign("sign_small", "SMALL", "Little size", "Description", true),
+        convSign("sign_fast", "FAST", "Quick / Fast", "Description", true),
+        convSign("sign_slow", "SLOW", "Take it slow", "Description", true),
+        convSign("sign_easy", "EASY", "Simple / Easy", "Description", true),
+        convSign("sign_hard", "HARD", "Difficult / Hard", "Description", true),
+        convSign("sign_new", "NEW", "Brand new", "Description", true),
+        convSign("sign_old", "OLD", "Older / Aged", "Description", true),
+        convSign("sign_clean", "CLEAN", "Clean / Tidy", "Description", true),
+        convSign("sign_dirty", "DIRTY", "Messy / Dirty", "Description", true),
         convSign("sign_mother", "MOTHER", "Mom / Mother", "People", true),
         convSign("sign_father", "FATHER", "Dad / Father", "People", true),
+        convSign("sign_brother", "BROTHER", "Male sibling", "People", true),
+        convSign("sign_sister", "SISTER", "Female sibling", "People", true),
+        convSign("sign_baby", "BABY", "Infant / Baby", "People", true),
+        convSign("sign_child", "CHILD", "Young child", "People", true),
+        convSign("sign_boy", "BOY", "Boy / Young male", "People", true),
+        convSign("sign_girl", "GIRL", "Girl / Young female", "People", true),
+        convSign("sign_man", "MAN", "Adult man", "People", true),
+        convSign("sign_woman", "WOMAN", "Adult woman", "People", true),
+        convSign("sign_husband", "HUSBAND", "Spouse (husband)", "People", true),
+        convSign("sign_wife", "WIFE", "Spouse (wife)", "People", true),
+        convSign("sign_teacher", "TEACHER", "Instructor / Teacher", "People", true),
+        convSign("sign_student", "STUDENT", "Learner / Student", "People", true),
         convSign("sign_question", "QUESTION", "Ask a question", "Questions", true),
         convSign("sign_answer", "ANSWER", "Reply / Answer", "Conversation", true),
         convSign("sign_remember", "REMEMBER", "Keep in mind", "Conversation", true),
@@ -307,8 +448,25 @@ class SignLanguageTranslator(
         convSign("sign_take", "TAKE", "Grab / Take", "Actions", true),
         convSign("sign_open", "OPEN", "Open up", "Actions", true),
         convSign("sign_close", "CLOSE", "Shut / Close", "Actions", true),
+        convSign("sign_walk", "WALK", "Walk / Stroll", "Actions", true),
+        convSign("sign_run", "RUN", "Run fast", "Actions", true),
+        convSign("sign_sit", "SIT", "Take a seat", "Actions", true),
+        convSign("sign_stand", "STAND", "Stand up", "Actions", true),
         convSign("sign_same", "SAME", "Alike / Same", "Conversation", true),
-        convSign("sign_different", "DIFFERENT", "Not the same", "Conversation", true)
+        convSign("sign_different", "DIFFERENT", "Not the same", "Conversation", true),
+        convSign("sign_birthday", "BIRTHDAY", "Happy birthday", "Celebration", true),
+        convSign("sign_congrats", "CONGRATS", "Congratulations", "Celebration", true),
+        convSign("sign_num_0", "0", "Number zero", "Numbers", false),
+        convSign("sign_num_1", "1", "Number one", "Numbers", false),
+        convSign("sign_num_2", "2", "Number two", "Numbers", false),
+        convSign("sign_num_3", "3", "Number three", "Numbers", false),
+        convSign("sign_num_4", "4", "Number four", "Numbers", false),
+        convSign("sign_num_5", "5", "Number five", "Numbers", false),
+        convSign("sign_num_6", "6", "Number six", "Numbers", false),
+        convSign("sign_num_7", "7", "Number seven", "Numbers", false),
+        convSign("sign_num_8", "8", "Number eight", "Numbers", false),
+        convSign("sign_num_9", "9", "Number nine", "Numbers", false),
+        convSign("sign_num_10", "10", "Number ten", "Numbers", true)
     ).associateBy { it.id }
 
     fun translate(input: String): List<SignTranscriptToken> {
@@ -411,6 +569,7 @@ class SignLanguageTranslator(
         fun gestureInstruction(signId: String): String = when (signId) {
             "sign_hello" -> "Raise open hand near forehead or shoulder and wave"
             "sign_welcome" -> "Sweep flat open palm smoothly inward toward your waist"
+            "sign_wait" -> "Hold both open curved hands up and wiggle fingertips lightly"
             "sign_thank_you" -> "Touch chin with flat fingertips and sweep hand forward"
             "sign_please" -> "Place flat palm on chest and rub in a gentle circle"
             "sign_sorry" -> "Make a closed fist over chest and rub in a circle"
@@ -426,7 +585,7 @@ class SignLanguageTranslator(
             "sign_more" -> "Pinch fingertips of both hands and tap them together"
             "sign_peace" -> "Hold index and middle fingers upright in a 'V' shape"
 
-            // Expanded Conversational ASL Instructions
+            // Pronouns, Questions & Conversation
             "sign_tell" -> "Touch chin with index finger and arc it forward toward listener"
             "sign_me" -> "Point index finger directly inward to the center of your chest"
             "sign_you" -> "Point index finger straight forward toward the other person"
@@ -448,11 +607,9 @@ class SignLanguageTranslator(
             "sign_learn" -> "Lift pinched fingers from open base palm up toward forehead"
             "sign_work" -> "Tap bottom wrist of closed 'S' fist onto top of opposite 'S' fist"
             "sign_home" -> "Pinch fingertips to cheek near mouth, then move smoothly to ear"
+            "sign_room" -> "Hold flat palms facing each other, then turn to form box walls"
             "sign_family" -> "Make 'F' circles with both hands and sweep outward into a full circle"
             "sign_friend" -> "Hook both index fingers together, flip wrists, and hook again"
-            "sign_eat" -> "Pinch fingers into a flat 'O' and tap twice toward your mouth"
-            "sign_happy" -> "Brush flat palm upward twice over your heart/chest"
-            "sign_sad" -> "Hold both spread hands in front of face and slide gently downward"
             "sign_come" -> "Point both index fingers upward/forward and beckon toward chest"
             "sign_go" -> "Point both index fingers forward in an arc away from your body"
             "sign_see" -> "Hold 'V' fingers near eyes, then point forward toward what you see"
@@ -462,6 +619,7 @@ class SignLanguageTranslator(
             "sign_time" -> "Tap bent index finger twice onto the top of your opposite wrist"
             "sign_today" -> "Drop both flat/Y palms gently downward twice in front of waist"
             "sign_tomorrow" -> "Touch cheek with thumb of 'A' fist and arc forward"
+            "sign_later" -> "Touch 'L' thumb to chest/palm and pivot index forward"
             "sign_morning" -> "Tuck opposite hand under elbow and raise flat palm up like sunrise"
             "sign_night" -> "Curve dominant hand downward over the back of opposite wrist"
             "sign_we" -> "Point index finger from one shoulder around chest to opposite shoulder"
@@ -471,23 +629,59 @@ class SignLanguageTranslator(
             "sign_live" -> "Place both 'A' thumbs at waist and slide upward along torso"
             "sign_from" -> "Touch index knuckle to opposite upright index and pull back"
 
-            // Everyday Essentials, Health & People
+            // People, Food, Health & Safety
+            "sign_mother" -> "Open spread '5' hand and tap thumb lightly onto your chin twice"
+            "sign_father" -> "Open spread '5' hand and tap thumb lightly onto your forehead twice"
+            "sign_brother" -> "Touch 'L' thumb near forehead, then lower onto opposite index finger"
+            "sign_sister" -> "Touch 'A' thumb to chin, then lower onto opposite index finger"
+            "sign_baby" -> "Rest forearms together as if cradling and rock gently side-to-side"
+            "sign_child" -> "Pat flat palm gently downward twice as if showing child height"
+            "sign_boy" -> "Pinch fingertips near forehead like grabbing a cap brim twice"
+            "sign_girl" -> "Trace thumb of closed 'A' fist downward along jawline toward chin"
+            "sign_man" -> "Touch spread thumb to forehead and bring flat palm to chest"
+            "sign_woman" -> "Touch spread thumb to chin and bring flat palm to chest"
+            "sign_husband" -> "Touch forehead, then clasp both hands together smoothly"
+            "sign_wife" -> "Touch chin, then clasp both hands together smoothly"
+            "sign_teacher" -> "Pinch flat 'O' hands at temples, move forward, then push palms down"
+            "sign_student" -> "Lift pinched hand from open palm to forehead, then sweep down"
+            "sign_eat" -> "Pinch fingers into a flat 'O' and tap twice toward your mouth"
+            "sign_hungry" -> "Curve hand into a 'C' and slide downward from throat to chest"
+            "sign_coffee" -> "Stack closed 'S' fists and rotate top fist like grinding beans"
+            "sign_tea" -> "Dip pinched 'F' fingertips into opposite 'O' cup in small circles"
+            "sign_milk" -> "Squeeze closed fist open and shut twice like milking"
+            "sign_bread" -> "Slice edge of dominant hand downward across back of opposite hand"
+            "sign_fruit" -> "Twist 'F' circle fingertips lightly against your cheek twice"
+            "sign_sweet" -> "Brush extended fingers gently downward from lower lip twice"
             "sign_bathroom" -> "Form a 'T' hand (thumb under index) and shake wrist side-to-side"
             "sign_tired" -> "Place curved fingertips on chest and drop elbows gently downward"
             "sign_sick" -> "Touch bent middle finger to forehead and other hand to stomach"
             "sign_doctor" -> "Tap 'M' or 'D' fingertips gently onto opposite inner wrist twice"
             "sign_hospital" -> "Trace a small '+' cross on upper arm with extended 'H' fingers"
+            "sign_medicine" -> "Circle middle fingertip gently inside opposite open palm"
+            "sign_police" -> "Tap curved 'C' hand neatly against left shoulder badge area"
+            "sign_danger" -> "Brush thumbs-up fist sharply upward past opposite clenched arm"
+            "sign_safe" -> "Cross clenched 'S' fists at chest and uncross outward firmly"
+            "sign_careful" -> "Tap stacked 'K' fingers together smoothly downward twice"
+            "sign_car" -> "Hold both 'S' fists like gripping a steering wheel and turn gently"
+            "sign_bus" -> "Hold 'B' hand up and pull backward smoothly beside ear"
+            "sign_train" -> "Rub extended 'H' fingers back-and-forth over opposite 'H' fingers"
             "sign_phone" -> "Make a 'Y' hand (thumb & pinky out) and hold beside ear and chin"
             "sign_money" -> "Tap flat 'O' fingers twice onto the open palm of opposite hand"
+            "sign_buy" -> "Tap back of hand on open palm, then sweep flat 'O' outward"
+            "sign_read" -> "Move 'V' fingertips down and across opposite open flat palm"
+            "sign_write" -> "Pinch fingers like holding a pen and write across opposite palm"
+            "sign_book" -> "Press flat palms together, then open them flat like book covers"
             "sign_sleep" -> "Hold spread hand in front of face and close fingers while lowering"
+
+            // Feelings, Actions & Descriptions
+            "sign_happy" -> "Brush flat palm upward twice over your heart/chest"
+            "sign_sad" -> "Hold both spread hands in front of face and slide gently downward"
+            "sign_angry" -> "Curve fingers into a claw in front of stomach/face and pull out"
+            "sign_scared" -> "Hold fists at sides and open palms suddenly inward at chest"
+            "sign_excited" -> "Alternate brushing bent middle fingers upward on chest"
             "sign_feel" -> "Brush middle fingertip smoothly upward along center of chest"
+            "sign_beautiful" -> "Circle open '5' hand around face and close fingertips to 'O'"
             "sign_problem" -> "Twist both bent 'V' knuckles together firmly in front of chest"
-            "sign_right" -> "Hold upright index fingers together and bring one down cleanly"
-            "sign_wrong" -> "Tap 'Y' hand knuckles gently against the tip of your chin"
-            "sign_hot" -> "Hold curved claw hand at mouth and turn outward briskly"
-            "sign_cold" -> "Hold both closed 'S' fists near shoulders and shiver lightly"
-            "sign_mother" -> "Open spread '5' hand and tap thumb lightly onto your chin twice"
-            "sign_father" -> "Open spread '5' hand and tap thumb lightly onto your forehead twice"
             "sign_question" -> "Trace a question mark curve in the air with your index finger"
             "sign_answer" -> "Point both index fingers near lips and arc forward together"
             "sign_remember" -> "Touch 'A' thumb to forehead, then bring down onto opposite thumb"
@@ -496,8 +690,39 @@ class SignLanguageTranslator(
             "sign_take" -> "Reach open spread hand out and pull back closing into a fist"
             "sign_open" -> "Hold flat palms together side-by-side and swing both hands open"
             "sign_close" -> "Swing open flat hands smoothly inward until fingers meet"
+            "sign_walk" -> "Step flat palms alternately forward like walking feet"
+            "sign_run" -> "Hook index into opposite thumb 'L' and wiggle forward briskly"
+            "sign_sit" -> "Hook 'H' fingers downward across top of opposite 'H' fingers"
+            "sign_stand" -> "Place inverted 'V' fingertips upright on opposite open palm"
+            "sign_right" -> "Hold upright index fingers together and bring one down cleanly"
+            "sign_wrong" -> "Tap 'Y' hand knuckles gently against the tip of your chin"
+            "sign_hot" -> "Hold curved claw hand at mouth and turn outward briskly"
+            "sign_cold" -> "Hold both closed 'S' fists near shoulders and shiver lightly"
+            "sign_big" -> "Hold 'L' hands facing inward and pull them wide apart"
+            "sign_small" -> "Hold flat palms facing each other and push closely together"
+            "sign_fast" -> "Pull extended thumb-tucked index fingers back briskly"
+            "sign_slow" -> "Slide flat palm smoothly and slowly up opposite forearm"
+            "sign_easy" -> "Brush curved fingers upward twice off opposite fingertips"
+            "sign_hard" -> "Strike bent 'V' knuckles firmly down onto opposite bent 'V'"
+            "sign_new" -> "Scoop curved palm smoothly across opposite flat open palm"
+            "sign_old" -> "Hold 'C' fist at chin and pull downward slightly into 'S'"
+            "sign_clean" -> "Slide flat palm smoothly across opposite open palm outward"
+            "sign_dirty" -> "Place back of hand under chin and wiggle spread fingers"
             "sign_same" -> "Extend 'Y' hand forward and slide smoothly side-to-side"
             "sign_different" -> "Cross index fingers lightly, then pull them apart cleanly"
+            "sign_birthday" -> "Touch middle finger to chin, then chest (or pat chin to heart)"
+            "sign_congrats" -> "Clasp both hands together cheerfully and shake lightly"
+            "sign_num_0" -> "Form a clean circle touching all fingertips to thumb ('0')"
+            "sign_num_1" -> "Hold index finger straight upright ('1')"
+            "sign_num_2" -> "Hold index and middle fingers upright in a 'V' ('2')"
+            "sign_num_3" -> "Hold thumb, index, and middle fingers extended ('3')"
+            "sign_num_4" -> "Hold all four fingers upright with thumb tucked ('4')"
+            "sign_num_5" -> "Open all five fingers spread wide ('5')"
+            "sign_num_6" -> "Touch pinky tip to thumb with three fingers up ('6')"
+            "sign_num_7" -> "Touch ring fingertip to thumb with three fingers up ('7')"
+            "sign_num_8" -> "Touch middle fingertip to thumb with three fingers up ('8')"
+            "sign_num_9" -> "Touch index tip to thumb with three fingers up ('9')"
+            "sign_num_10" -> "Hold thumbs-up 'A' hand and wiggle wrist side-to-side ('10')"
 
             else -> "Show fingerspelled handshape clearly at chest height"
         }

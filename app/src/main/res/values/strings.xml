@@ -59,6 +59,10 @@
     <string name="reply_quick_water">Water</string>
     <string name="reply_quick_good">I am good</string>
     <string name="reply_quick_wait">Please stop</string>
+    <string name="stage_empty_title">ASL Sign Display</string>
+    <string name="stage_empty_subtitle">Speak or type below — each sign appears large here for her to see</string>
+    <string name="stage_prev_cd">Previous sign</string>
+    <string name="stage_next_cd">Next sign</string>
 
     <!-- Crash Recovery Diagnostics -->
     <string name="recovery_title">SignWave recovered from an error</string>
