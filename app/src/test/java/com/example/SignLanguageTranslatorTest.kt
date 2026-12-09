@@ -66,4 +66,24 @@ class SignLanguageTranslatorTest {
         val translator = loadTranslator()
         assertTrue(translator.translate("   ...  !! ").isEmpty())
     }
+
+    @Test
+    fun gestureInstructionsAndSynonymsCoverDictionarySigns() {
+        val translator = loadTranslator()
+        val tokens = translator.translate("understand goodbye")
+        assertEquals(2, tokens.size)
+        assertEquals("OK", (tokens[0] as SignTranscriptToken.WordSign).definition.gloss)
+        assertEquals("HELLO", (tokens[1] as SignTranscriptToken.WordSign).definition.gloss)
+
+        val signIds = listOf(
+            "sign_hello", "sign_thank_you", "sign_please", "sign_sorry",
+            "sign_help", "sign_water", "sign_stop", "sign_yes",
+            "sign_no", "sign_good", "sign_ok", "sign_love",
+            "sign_more", "sign_peace"
+        )
+        signIds.forEach { id ->
+            val instruction = SignLanguageTranslator.gestureInstruction(id)
+            assertTrue("Expected instruction for $id", instruction.isNotBlank())
+        }
+    }
 }

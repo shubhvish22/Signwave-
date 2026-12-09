@@ -54,7 +54,15 @@ class SignLanguageTranslator(
         listOf("love") to "sign_love",
         listOf("more") to "sign_more",
         listOf("again") to "sign_more",
-        listOf("peace") to "sign_peace"
+        listOf("extra") to "sign_more",
+        listOf("peace") to "sign_peace",
+        listOf("calm") to "sign_peace",
+        listOf("bye") to "sign_hello",
+        listOf("goodbye") to "sign_hello",
+        listOf("welcome") to "sign_hello",
+        listOf("well") to "sign_good",
+        listOf("understand") to "sign_ok",
+        listOf("got", "it") to "sign_ok"
     )
 
     fun translate(input: String): List<SignTranscriptToken> {
@@ -125,5 +133,25 @@ class SignLanguageTranslator(
             spokenPhrase = upper,
             iconAsset = "ic_sign_default"
         )
+    }
+
+    companion object {
+        fun gestureInstruction(signId: String): String = when (signId) {
+            "sign_hello" -> "Raise open hand near forehead or shoulder and wave"
+            "sign_thank_you" -> "Touch chin with flat fingertips and move hand forward"
+            "sign_please" -> "Place flat palm on chest and rub in a gentle circle"
+            "sign_sorry" -> "Make a closed fist over chest and move in a circle"
+            "sign_help" -> "Place thumbs-up fist on flat open palm and lift together"
+            "sign_water" -> "Form a 'W' (3 fingers up) and tap chin twice with index"
+            "sign_stop" -> "Slice flat hand edge sharply down onto opposite open palm"
+            "sign_yes" -> "Make a closed 'S' fist and nod it forward twice"
+            "sign_no" -> "Tap index and middle fingertips onto thumb tip together"
+            "sign_good" -> "Touch chin with flat hand, then bring down onto open palm"
+            "sign_ok" -> "Touch thumb and index into a circle with 3 fingers raised"
+            "sign_love" -> "Extend thumb, index finger, and pinky together (ILY)"
+            "sign_more" -> "Pinch fingertips of both hands and tap them together"
+            "sign_peace" -> "Hold index and middle fingers upright in a 'V' shape"
+            else -> "Show fingerspelled handshape clearly at chest height"
+        }
     }
 }

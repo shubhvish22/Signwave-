@@ -98,6 +98,7 @@ fun CameraBackdropLayer(
     onActualCameraFacing: (actualIsFront: Boolean, fellBackFromRequested: Boolean) -> Unit = { _, _ -> },
     enableLiveCamera: Boolean = true,
     frostedPrivacyBlur: Boolean = false,
+    isCameraPaused: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -140,8 +141,8 @@ fun CameraBackdropLayer(
         label = "camera_vignette_alpha"
     )
 
-    LaunchedEffect(isFrontCamera, lifecycleOwner, enableLiveCamera) {
-        if (!enableLiveCamera) return@LaunchedEffect
+    LaunchedEffect(isFrontCamera, lifecycleOwner, enableLiveCamera, isCameraPaused) {
+        if (!enableLiveCamera || isCameraPaused) return@LaunchedEffect
         var boundProvider: ProcessCameraProvider? = null
         var boundPreview: Preview? = null
         var boundAnalysis: ImageAnalysis? = null
@@ -307,13 +308,11 @@ fun CameraBackdropLayer(
                 factory = { previewView },
                 modifier = previewModifier
             )
+            if (isCameraPaused || cameraUnavailable) {
+                AmbientFallbackBackdrop(modifier = Modifier.fillMaxSize())
+            }
         } else {
             AmbientFallbackBackdrop(modifier = previewModifier)
-        }
-
-        if (cameraUnavailable && enableLiveCamera) {
-            // Subtle atmospheric dark aurora canvas when camera hardware is unavailable
-            AmbientFallbackBackdrop(modifier = Modifier.fillMaxSize())
         }
 
         // Pre-API 31 graceful frosted scrim fallback, or ultra-light readability glaze on API 31+

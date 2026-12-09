@@ -34,9 +34,9 @@
     <string name="cd_handshape_badge">Canonical handshape for %1$s</string>
 
     <!-- Two-Way Reply in Sign (Speech / Text -> Sign Language Transcript) -->
-    <string name="reply_in_sign_pill">Reply</string>
-    <string name="cd_open_reply_sheet">Speak or type a message to convert into a sign language transcript for the other person.</string>
-    <string name="reply_sheet_title">Reply in Sign Language</string>
+    <string name="reply_in_sign_pill">To Sign</string>
+    <string name="cd_open_reply_sheet">Speak or type a message to translate into a sign language transcript for the other person.</string>
+    <string name="reply_sheet_title">Translate to Sign Language</string>
     <string name="reply_sheet_subtitle">Speak or type — shown as ASL signs for her to read</string>
     <string name="reply_input_hint">Type something to sign…</string>
     <string name="reply_send_cd">Convert text to sign language</string>
@@ -44,6 +44,8 @@
     <string name="reply_mic_stop_cd">Stop listening</string>
     <string name="reply_listening_hint">Listening… speak clearly</string>
     <string name="reply_empty_hint">Speak with the mic or type a sentence below to show ASL signs and fingerspelling.</string>
+    <string name="reply_step_counter">Sign %1$d of %2$d</string>
+    <string name="reply_fingerspell_cue">Fingerspell each letter in sequence</string>
     <string name="reply_play_signs">Play</string>
     <string name="reply_pause_signs">Pause</string>
     <string name="reply_clear_cd">Clear sign transcript</string>
@@ -57,4 +59,10 @@
     <string name="reply_quick_water">Water</string>
     <string name="reply_quick_good">I am good</string>
     <string name="reply_quick_wait">Please stop</string>
+
+    <!-- Crash Recovery Diagnostics -->
+    <string name="recovery_title">SignWave recovered from an error</string>
+    <string name="recovery_subtitle">You can restart right away or copy the error report below.</string>
+    <string name="recovery_copy">Copy Error</string>
+    <string name="recovery_restart">Restart SignWave</string>
 </resources>

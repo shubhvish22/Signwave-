@@ -180,7 +180,7 @@ fun SignTranslatorScreen(
     }
 
     LaunchedEffect(Unit) {
-        if (!hasCameraPermission) {
+        if (!hasCameraPermission && !permissionRequestedOnce) {
             runCatching { permissionLauncher.launch(Manifest.permission.CAMERA) }
         }
     }
@@ -337,6 +337,7 @@ fun SignTranslatorContent(
             onActualCameraFacing = onActualCameraFacing,
             enableLiveCamera = enableLiveCamera,
             frostedPrivacyBlur = frostedPrivacyBlur,
+            isCameraPaused = uiState.isReplySheetOpen,
             modifier = Modifier.fillMaxSize()
         )
 

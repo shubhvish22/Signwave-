@@ -79,6 +79,9 @@ class HandLandmarkerEngine(
     @Volatile
     override var isAnalysisPaused: Boolean = false
 
+    @Volatile
+    private var hasVerifiedNativeDetect: Boolean = false
+
     private var lastAnalyzedUptimeMs: Long = 0L
 
     override fun startAsync() {
@@ -96,6 +99,29 @@ class HandLandmarkerEngine(
     }
 
     private fun setupHandLandmarker() {
+        val prefs = runCatching {
+            context.getSharedPreferences(
+                com.example.SignWaveApplication.CRASH_PREFS,
+                Context.MODE_PRIVATE
+            )
+        }.getOrNull()
+
+        if (prefs?.getBoolean(com.example.SignWaveApplication.KEY_MEDIAPIPE_DISABLED, false) == true) {
+            Log.w(TAG, "MediaPipe native detection disabled after prior native abort.")
+            onPipelineError("Hand landmarker disabled after prior native error.")
+            return
+        }
+
+        if (prefs?.getBoolean(com.example.SignWaveApplication.KEY_MEDIAPIPE_PENDING, false) == true) {
+            prefs.edit()
+                .putBoolean(com.example.SignWaveApplication.KEY_MEDIAPIPE_DISABLED, true)
+                .putBoolean(com.example.SignWaveApplication.KEY_MEDIAPIPE_PENDING, false)
+                .commit()
+            Log.w(TAG, "Detected prior native MediaPipe crash; skipping HandLandmarker to prevent crash loop.")
+            onPipelineError("Hand landmarker disabled after native crash.")
+            return
+        }
+
         val hasModelAsset = runCatching {
             context.assets.open(HAND_LANDMARKER_ASSET).use { true }
         }.getOrDefault(false)
@@ -107,6 +133,10 @@ class HandLandmarkerEngine(
         }
 
         try {
+            prefs?.edit()
+                ?.putBoolean(com.example.SignWaveApplication.KEY_MEDIAPIPE_PENDING, true)
+                ?.commit()
+
             val baseOptions = BaseOptions.builder()
                 .setDelegate(Delegate.CPU)
                 .setModelAssetPath(HAND_LANDMARKER_ASSET)
@@ -122,8 +152,14 @@ class HandLandmarkerEngine(
                 .build()
 
             handLandmarker = HandLandmarker.createFromOptions(context, options)
+            prefs?.edit()
+                ?.putBoolean(com.example.SignWaveApplication.KEY_MEDIAPIPE_PENDING, false)
+                ?.commit()
             Log.i(TAG, "MediaPipe HandLandmarker initialized in IMAGE mode (2 hands).")
         } catch (t: Throwable) {
+            prefs?.edit()
+                ?.putBoolean(com.example.SignWaveApplication.KEY_MEDIAPIPE_PENDING, false)
+                ?.commit()
             Log.e(TAG, "Failed to create HandLandmarker", t)
             handLandmarker = null
             onPipelineError(t.message ?: "Unable to initialize hand landmarker")
@@ -140,6 +176,11 @@ class HandLandmarkerEngine(
         var mpImage: MPImage? = null
         try {
             if (isClosed.get() || isAnalysisPaused) return
+            if (!isInitialized.get()) {
+                liteRtClassifier.initializeOnWorkerThread()
+                setupHandLandmarker()
+                isInitialized.set(true)
+            }
             val landmarker = handLandmarker ?: return
 
             val nowMs = SystemClock.uptimeMillis()
@@ -178,12 +219,44 @@ class HandLandmarkerEngine(
 
             if (isClosed.get() || isAnalysisPaused) return
 
+            val prefs = if (!hasVerifiedNativeDetect) {
+                runCatching {
+                    context.getSharedPreferences(
+                        com.example.SignWaveApplication.CRASH_PREFS,
+                        Context.MODE_PRIVATE
+                    )
+                }.getOrNull()
+            } else {
+                null
+            }
+            if (!hasVerifiedNativeDetect) {
+                prefs?.edit()
+                    ?.putBoolean(com.example.SignWaveApplication.KEY_MEDIAPIPE_PENDING, true)
+                    ?.commit()
+            }
+
             mpImage = BitmapImageBuilder(orientedBitmap).build()
             val result = landmarker.detect(mpImage)
+            if (!hasVerifiedNativeDetect) {
+                hasVerifiedNativeDetect = true
+                prefs?.edit()
+                    ?.putBoolean(com.example.SignWaveApplication.KEY_MEDIAPIPE_PENDING, false)
+                    ?.commit()
+            }
             if (!isClosed.get() && !isAnalysisPaused) {
                 handleMediaPipeResult(result)
             }
         } catch (t: Throwable) {
+            if (!hasVerifiedNativeDetect) {
+                runCatching {
+                    context.getSharedPreferences(
+                        com.example.SignWaveApplication.CRASH_PREFS,
+                        Context.MODE_PRIVATE
+                    ).edit()
+                        .putBoolean(com.example.SignWaveApplication.KEY_MEDIAPIPE_PENDING, false)
+                        .commit()
+                }
+            }
             Log.e(TAG, "Frame analysis error", t)
         } finally {
             runCatching { mpImage?.close() }

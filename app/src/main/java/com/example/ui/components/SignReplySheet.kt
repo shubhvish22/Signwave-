@@ -15,8 +15,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -70,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.SignDefinition
 import com.example.data.SignDictionaryRepository
+import com.example.ml.SignLanguageTranslator
 import com.example.ml.SignTranscriptToken
 import com.example.ui.theme.AuroraCyan
 import com.example.ui.theme.AuroraIndigo
@@ -88,7 +87,6 @@ import com.example.ui.theme.ObsidianBackdrop
  * into a high-contrast visual ASL Sign Language Transcript (whole-word sign cards +
  * automatic fingerspelled letter tiles + ASL gloss line) for a Deaf/non-speaking signer to read.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SignReplySheet(
     visible: Boolean,
@@ -327,7 +325,16 @@ fun SignReplySheet(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    val spotlightIndex = (activePlaybackStep ?: 0).coerceIn(0, replyTokens.lastIndex)
+                    ActiveSignSpotlightCard(
+                        token = replyTokens[spotlightIndex],
+                        stepIndex = spotlightIndex,
+                        totalSteps = replyTokens.size
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     // Visual ASL Sign Sequence Cards
                     LazyRow(
@@ -544,7 +551,6 @@ private fun WordSignCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FingerspelledWordCard(
     word: String,
@@ -574,23 +580,158 @@ private fun FingerspelledWordCard(
             overflow = TextOverflow.Ellipsis
         )
 
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            letters.forEach { letter ->
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            letters.chunked(5).forEach { rowLetters ->
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    rowLetters.forEach { letter ->
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(GlassCapsuleFill)
+                                .border(1.dp, GlassCapsuleBorder, RoundedCornerShape(8.dp))
+                        ) {
+                            Text(
+                                text = letter.gloss,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = GlassTextPrimary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActiveSignSpotlightCard(
+    token: SignTranscriptToken,
+    stepIndex: Int,
+    totalSteps: Int
+) {
+    val accentColor = when (token) {
+        is SignTranscriptToken.WordSign -> AuroraCyan
+        is SignTranscriptToken.FingerspelledWord -> AuroraMint
+    }
+    val shape = RoundedCornerShape(16.dp)
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        accentColor.copy(alpha = 0.16f),
+                        AuroraIndigo.copy(alpha = 0.20f)
+                    )
+                )
+            )
+            .border(1.dp, accentColor.copy(alpha = 0.50f), shape)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("reply_spotlight_card")
+    ) {
+        when (token) {
+            is SignTranscriptToken.WordSign -> {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(GlassCapsuleFill)
-                        .border(1.dp, GlassCapsuleBorder, RoundedCornerShape(8.dp))
+                        .size(54.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(AuroraCyan.copy(alpha = 0.34f), AuroraIndigo.copy(alpha = 0.42f))
+                            )
+                        )
+                        .border(1.dp, AuroraCyan.copy(alpha = 0.60f), CircleShape)
+                ) {
+                    Image(
+                        painter = painterResource(
+                            id = SignDictionaryRepository.resolveHandshapeDrawable(token.definition.iconAsset)
+                        ),
+                        contentDescription = stringResource(R.string.cd_handshape_badge, token.definition.gloss),
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
+
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = token.definition.gloss.uppercase(),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = GlassTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = stringResource(R.string.reply_step_counter, stepIndex + 1, totalSteps),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accentColor
+                        )
+                    }
+                    Text(
+                        text = SignLanguageTranslator.gestureInstruction(token.definition.id),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = GlassTextSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            is SignTranscriptToken.FingerspelledWord -> {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(AuroraMint.copy(alpha = 0.22f))
+                        .border(1.dp, AuroraMint.copy(alpha = 0.60f), RoundedCornerShape(14.dp))
                 ) {
                     Text(
-                        text = letter.gloss,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = GlassTextPrimary
+                        text = token.letters.firstOrNull()?.gloss ?: "?",
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                        color = AuroraMint
+                    )
+                }
+
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = token.letters.joinToString("-") { it.gloss },
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = GlassTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = stringResource(R.string.reply_step_counter, stepIndex + 1, totalSteps),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accentColor
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.reply_fingerspell_cue),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = GlassTextSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

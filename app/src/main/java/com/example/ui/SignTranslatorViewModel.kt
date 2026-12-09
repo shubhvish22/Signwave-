@@ -121,8 +121,6 @@ class SignTranslatorViewModel internal constructor(
     )
 
     init {
-        handLandmarkerEngine.startAsync()
-
         // Derive VoiceOrbState reactively from TTS speaking, mute, and stability lock-in progress
         viewModelScope.launch(safeScopeHandler) {
             combine(
