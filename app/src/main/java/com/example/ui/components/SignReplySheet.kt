@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,13 +52,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -67,9 +69,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.SignDefinition
-import com.example.data.SignDictionaryRepository
 import com.example.ml.SignLanguageTranslator
 import com.example.ml.SignTranscriptToken
+import kotlinx.coroutines.delay
 import com.example.ui.theme.AuroraCyan
 import com.example.ui.theme.AuroraIndigo
 import com.example.ui.theme.AuroraMint
@@ -331,7 +333,8 @@ fun SignReplySheet(
                     ActiveSignSpotlightCard(
                         token = replyTokens[spotlightIndex],
                         stepIndex = spotlightIndex,
-                        totalSteps = replyTokens.size
+                        totalSteps = replyTokens.size,
+                        isPlayingSequence = isPlayingSequence
                     )
 
                     Spacer(modifier = Modifier.height(10.dp))
@@ -517,7 +520,7 @@ private fun WordSignCard(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(44.dp)
+                .size(54.dp)
                 .clip(CircleShape)
                 .background(
                     Brush.linearGradient(
@@ -526,10 +529,10 @@ private fun WordSignCard(
                 )
                 .border(1.dp, GlassCapsuleBorder, CircleShape)
         ) {
-            Image(
-                painter = painterResource(id = SignDictionaryRepository.resolveHandshapeDrawable(definition.iconAsset)),
-                contentDescription = stringResource(R.string.cd_handshape_badge, definition.gloss),
-                modifier = Modifier.size(26.dp)
+            AslHandIllustration(
+                signId = definition.id,
+                modifier = Modifier.size(40.dp),
+                accentColor = AuroraCyan
             )
         }
 
@@ -564,7 +567,7 @@ private fun FingerspelledWordCard(
     Column(
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier
-            .widthIn(min = 104.dp, max = 230.dp)
+            .widthIn(min = 112.dp, max = 240.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(bgColor)
             .border(if (isHighlighted) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(18.dp))
@@ -573,29 +576,38 @@ private fun FingerspelledWordCard(
             .testTag("fingerspelled_card_$word")
     ) {
         Text(
-            text = "SPELL: $word",
+            text = "FINGERSPELL: $word",
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
             color = AuroraMint,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
 
-        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            letters.chunked(5).forEach { rowLetters ->
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            letters.chunked(4).forEach { rowLetters ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     rowLetters.forEach { letter ->
-                        Box(
-                            contentAlignment = Alignment.Center,
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
                             modifier = Modifier
-                                .size(28.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .width(38.dp)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(10.dp))
                                 .background(GlassCapsuleFill)
-                                .border(1.dp, GlassCapsuleBorder, RoundedCornerShape(8.dp))
+                                .border(1.dp, GlassCapsuleBorder, RoundedCornerShape(10.dp))
+                                .padding(vertical = 3.dp)
                         ) {
+                            AslHandIllustration(
+                                signId = letter.id,
+                                modifier = Modifier.size(26.dp),
+                                accentColor = AuroraMint,
+                                showMotionCues = true
+                            )
                             Text(
                                 text = letter.gloss,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = GlassTextPrimary
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = AuroraMint
                             )
                         }
                     }
@@ -609,7 +621,8 @@ private fun FingerspelledWordCard(
 private fun ActiveSignSpotlightCard(
     token: SignTranscriptToken,
     stepIndex: Int,
-    totalSteps: Int
+    totalSteps: Int,
+    isPlayingSequence: Boolean
 ) {
     val accentColor = when (token) {
         is SignTranscriptToken.WordSign -> AuroraCyan
@@ -640,7 +653,7 @@ private fun ActiveSignSpotlightCard(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(54.dp)
+                        .size(64.dp)
                         .clip(CircleShape)
                         .background(
                             Brush.linearGradient(
@@ -649,12 +662,10 @@ private fun ActiveSignSpotlightCard(
                         )
                         .border(1.dp, AuroraCyan.copy(alpha = 0.60f), CircleShape)
                 ) {
-                    Image(
-                        painter = painterResource(
-                            id = SignDictionaryRepository.resolveHandshapeDrawable(token.definition.iconAsset)
-                        ),
-                        contentDescription = stringResource(R.string.cd_handshape_badge, token.definition.gloss),
-                        modifier = Modifier.size(32.dp)
+                    AslHandIllustration(
+                        signId = token.definition.id,
+                        modifier = Modifier.size(48.dp),
+                        accentColor = AuroraCyan
                     )
                 }
 
@@ -690,23 +701,44 @@ private fun ActiveSignSpotlightCard(
             }
 
             is SignTranscriptToken.FingerspelledWord -> {
-                Box(
-                    contentAlignment = Alignment.Center,
+                var activeLetterIndex by remember(token.word) { mutableIntStateOf(0) }
+                LaunchedEffect(token.word, isPlayingSequence) {
+                    if (isPlayingSequence && token.letters.size > 1) {
+                        while (true) {
+                            delay(420L)
+                            activeLetterIndex = (activeLetterIndex + 1) % token.letters.size
+                        }
+                    } else {
+                        activeLetterIndex = 0
+                    }
+                }
+                val safeLetterIdx = activeLetterIndex.coerceIn(0, (token.letters.size - 1).coerceAtLeast(0))
+                val currentLetter = token.letters.getOrNull(safeLetterIdx)
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                     modifier = Modifier
-                        .size(54.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(AuroraMint.copy(alpha = 0.22f))
-                        .border(1.dp, AuroraMint.copy(alpha = 0.60f), RoundedCornerShape(14.dp))
+                        .size(64.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(AuroraMint.copy(alpha = 0.18f))
+                        .border(1.dp, AuroraMint.copy(alpha = 0.60f), RoundedCornerShape(16.dp))
+                        .padding(4.dp)
                 ) {
+                    AslHandIllustration(
+                        signId = currentLetter?.id ?: "letter_a",
+                        modifier = Modifier.size(38.dp),
+                        accentColor = AuroraMint
+                    )
                     Text(
-                        text = token.letters.firstOrNull()?.gloss ?: "?",
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                        text = currentLetter?.gloss ?: "?",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = AuroraMint
                     )
                 }
 
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Row(
@@ -715,7 +747,7 @@ private fun ActiveSignSpotlightCard(
                     ) {
                         Text(
                             text = token.letters.joinToString("-") { it.gloss },
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = GlassTextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -726,13 +758,41 @@ private fun ActiveSignSpotlightCard(
                             color = accentColor
                         )
                     }
-                    Text(
-                        text = stringResource(R.string.reply_fingerspell_cue),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = GlassTextSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        token.letters.forEachIndexed { letterIdx, letter ->
+                            val selected = letterIdx == safeLetterIdx
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (selected) AuroraMint.copy(alpha = 0.24f) else GlassCapsuleFill
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (selected) AuroraMint else GlassCapsuleBorder,
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable { activeLetterIndex = letterIdx }
+                                    .padding(horizontal = 4.dp, vertical = 3.dp)
+                            ) {
+                                AslHandIllustration(
+                                    signId = letter.id,
+                                    modifier = Modifier.size(20.dp),
+                                    accentColor = AuroraMint,
+                                    showMotionCues = false
+                                )
+                                Text(
+                                    text = letter.gloss,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (selected) AuroraMint else GlassTextSecondary
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

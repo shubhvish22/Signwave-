@@ -86,4 +86,20 @@ class SignLanguageTranslatorTest {
             assertTrue("Expected instruction for $id", instruction.isNotBlank())
         }
     }
+
+    @Test
+    fun conversationalSentenceLikeTellMeAboutYourselfConvertsToWordSigns() {
+        val translator = loadTranslator()
+        val tokens = translator.translate("tell me about youself?")
+
+        assertEquals(4, tokens.size)
+        assertTrue(tokens.all { it is SignTranscriptToken.WordSign })
+        val glosses = tokens.map { (it as SignTranscriptToken.WordSign).definition.gloss }
+        assertEquals(listOf("TELL", "ME / I", "ABOUT", "YOURSELF"), glosses)
+
+        tokens.forEach { token ->
+            val signId = (token as SignTranscriptToken.WordSign).definition.id
+            assertTrue(SignLanguageTranslator.gestureInstruction(signId).isNotBlank())
+        }
+    }
 }
