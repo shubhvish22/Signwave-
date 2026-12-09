@@ -102,4 +102,24 @@ class SignLanguageTranslatorTest {
             assertTrue(SignLanguageTranslator.gestureInstruction(signId).isNotBlank())
         }
     }
+
+    @Test
+    fun omitsEnglishCopulasAndTranslatesEverydayEssentialsToAsl() {
+        val translator = loadTranslator()
+
+        val bathroomTokens = translator.translate("Where is the bathroom?")
+        assertEquals(listOf("WHERE", "BATHROOM"), bathroomTokens.map {
+            (it as SignTranscriptToken.WordSign).definition.gloss
+        })
+
+        val iamGoodTokens = translator.translate("I am good")
+        assertEquals(listOf("ME / I", "GOOD"), iamGoodTokens.map {
+            (it as SignTranscriptToken.WordSign).definition.gloss
+        })
+
+        val morningTokens = translator.translate("Good morning, how are you?")
+        assertEquals(listOf("MORNING", "HOW"), morningTokens.map {
+            (it as SignTranscriptToken.WordSign).definition.gloss
+        })
+    }
 }
