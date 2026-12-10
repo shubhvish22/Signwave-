@@ -344,4 +344,35 @@ class TranslatorViewModelTest {
             assertEquals("THANK YOU • HELP", afterStop.inboxMessages.first().glossSequence)
         }
     }
+
+    @Test
+    fun holdToRecordStartAndStopAreIdempotentWithoutResettingMidHold() = runTest(testDispatcher) {
+        val fakeInbox = InMemoryMessageInboxStore()
+        runWithViewModel(clockProvider = { testScheduler.currentTime }, inboxStore = fakeInbox) { viewModel ->
+            // Releasing when not holding is a safe no-op
+            viewModel.stopRecording()
+            runCurrent()
+            assertEquals(false, viewModel.uiState.value.isRecording)
+            assertEquals("", viewModel.uiState.value.transcript)
+
+            // Press and hold starts recording
+            viewModel.startRecording()
+            runCurrent()
+            emitStaticSign(viewModel, "sign_help", 300L)
+            runCurrent()
+            assertEquals(1, viewModel.uiState.value.capturedSignCount)
+
+            // Duplicate start calls while held must not clear captured events
+            viewModel.startRecording()
+            runCurrent()
+            assertEquals(1, viewModel.uiState.value.capturedSignCount)
+
+            // Release stops, analyzes, and persists
+            viewModel.stopRecording()
+            runCurrent()
+            assertEquals(false, viewModel.uiState.value.isRecording)
+            assertEquals("I need help.", viewModel.uiState.value.transcript)
+            assertEquals(1, viewModel.uiState.value.inboxMessages.size)
+        }
+    }
 }

@@ -30,6 +30,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,6 +69,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -75,7 +77,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -244,7 +248,8 @@ fun SignTranslatorScreen(
         onToggleCameraFacing = {
             viewModel.toggleCameraFacing(frontCameraText, backCameraText)
         },
-        onToggleRecord = viewModel::onToggleRecord,
+        onStartRecord = viewModel::startRecording,
+        onStopRecord = viewModel::stopRecording,
         onOpenInbox = viewModel::openInbox,
         onCloseInbox = viewModel::closeInbox,
         onSpeakInboxMessage = viewModel::speakInboxMessage,
@@ -320,7 +325,8 @@ fun SignTranslatorContent(
     onSingleTapReplay: () -> Unit = {},
     onDoubleTapToggleMute: () -> Unit = {},
     onToggleCameraFacing: () -> Unit = {},
-    onToggleRecord: () -> Unit = {},
+    onStartRecord: () -> Unit = {},
+    onStopRecord: () -> Unit = {},
     onOpenInbox: () -> Unit = {},
     onCloseInbox: () -> Unit = {},
     onSpeakInboxMessage: (String) -> Unit = {},
@@ -459,15 +465,16 @@ fun SignTranslatorContent(
                     onSwipeClear = onSwipeClear
                 )
 
-                // Record ON/OFF Toggle & Local Room Message Inbox
+                // Hold-to-Record & Local Room Message Inbox
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    RecordTogglePill(
+                    RecordHoldPill(
                         isRecording = uiState.isRecording,
                         elapsedSeconds = uiState.elapsedSeconds,
-                        onToggle = onToggleRecord
+                        onStartRecord = onStartRecord,
+                        onStopRecord = onStopRecord
                     )
                     InboxPillButton(
                         messageCount = uiState.inboxMessages.size,
@@ -929,14 +936,16 @@ private fun ActiveRecordingHudPill(
 }
 
 @Composable
-private fun RecordTogglePill(
+private fun RecordHoldPill(
     isRecording: Boolean,
     elapsedSeconds: Int,
-    onToggle: () -> Unit,
+    onStartRecord: () -> Unit,
+    onStopRecord: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
+    val currentOnStartRecord by rememberUpdatedState(onStartRecord)
+    val currentOnStopRecord by rememberUpdatedState(onStopRecord)
     val timerText = formatElapsedTimer(elapsedSeconds)
     val label = if (isRecording) {
         stringResource(R.string.record_toggle_on, timerText)
@@ -952,8 +961,8 @@ private fun RecordTogglePill(
     val bgBrush = if (isRecording) {
         Brush.horizontalGradient(
             listOf(
-                recordingCrimson.copy(alpha = 0.88f),
-                Color(0xFFDC2626).copy(alpha = 0.88f)
+                recordingCrimson.copy(alpha = 0.90f),
+                Color(0xFFDC2626).copy(alpha = 0.90f)
             )
         )
     } else {
@@ -965,24 +974,39 @@ private fun RecordTogglePill(
         )
     }
     val borderColor = if (isRecording) Color(0xFFFCA5A5) else GlassCapsuleBorder
+    val pillScale by animateFloatAsState(
+        targetValue = if (isRecording) 1.04f else 1.0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "record_hold_scale"
+    )
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
         modifier = modifier
+            .graphicsLayer {
+                scaleX = pillScale
+                scaleY = pillScale
+            }
             .minimumInteractiveComponentSize()
             .clip(CircleShape)
             .background(GlassBubbleBackdrop)
             .background(bgBrush)
             .border(1.dp, borderColor, CircleShape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(color = recordingCrimson.copy(alpha = 0.35f)),
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onToggle()
-                }
-            )
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        currentOnStartRecord()
+                        try {
+                            tryAwaitRelease()
+                        } finally {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            currentOnStopRecord()
+                        }
+                    }
+                )
+            }
             .padding(horizontal = 16.dp, vertical = 10.dp)
             .testTag("record_toggle_button")
             .semantics(mergeDescendants = true) {

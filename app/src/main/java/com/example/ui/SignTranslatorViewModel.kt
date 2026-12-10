@@ -318,11 +318,21 @@ class SignTranslatorViewModel internal constructor(
         }
     }
 
+    fun startRecording() {
+        if (_uiState.value.isRecording) return
+        startRecordingCapture()
+    }
+
+    fun stopRecording() {
+        if (!_uiState.value.isRecording) return
+        stopRecordingAndAnalyze()
+    }
+
     fun onToggleRecord() {
         if (_uiState.value.isRecording) {
-            stopRecordingAndAnalyze()
+            stopRecording()
         } else {
-            startRecordingCapture()
+            startRecording()
         }
     }
 
