@@ -323,6 +323,69 @@ class TranslatorScreenTest {
     }
 
     @Test
+    fun longFingerspelledWordDisplaysPlayButtonAndAutoScrollingLetters() {
+        val longLetters = "HIPPOPOTAMUS".map { ch ->
+            SignDefinition(
+                id = "letter_${ch.lowercaseChar()}",
+                gloss = ch.toString(),
+                meaning = "Fingerspelled letter",
+                category = "Fingerspelling",
+                isDynamic = false,
+                isFingerspelling = true,
+                spokenPhrase = ch.toString(),
+                iconAsset = "ic_sign_default"
+            )
+        }
+        var uiState by mutableStateOf(
+            SignTranslatorUiState(
+                isReplySheetOpen = true,
+                replySourceText = "Hippopotamus",
+                replyGlossSummary = "H-I-P-P-O-P-O-T-A-M-U-S",
+                replyTokens = listOf(
+                    com.example.ml.SignTranscriptToken.FingerspelledWord(
+                        word = "HIPPOPOTAMUS",
+                        letters = longLetters
+                    )
+                ),
+                activePlaybackStep = 0,
+                activePlaybackLetter = 0,
+                isPlayingReplySequence = true
+            )
+        )
+
+        composeTestRule.setContent {
+            SignVoiceTheme {
+                Box(modifier = Modifier.width(360.dp).height(760.dp)) {
+                    SignTranslatorContent(
+                        uiState = uiState,
+                        hasCameraPermission = true,
+                        enableLiveCamera = false,
+                        onSelectReplyLetter = { step, letter ->
+                            uiState = uiState.copy(
+                                activePlaybackStep = step,
+                                activePlaybackLetter = letter,
+                                isPlayingReplySequence = false
+                            )
+                        }
+                    )
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("reply_play_toggle").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("asl_sign_stage").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("stage_letter_chips_row").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("fingerspelled_card_HIPPOPOTAMUS").assertIsDisplayed()
+
+        // Advancing toward the end of the long word auto-scrolls later letter chips into view
+        uiState = uiState.copy(activePlaybackLetter = 10)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("stage_fingerspell_label").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("stage_letter_chip_10").assertIsDisplayed()
+    }
+
+    @Test
     fun cameraPermissionDeniedDisplaysFrostedPromptOverlayWithoutCrash() {
         composeTestRule.setContent {
             SignVoiceTheme {

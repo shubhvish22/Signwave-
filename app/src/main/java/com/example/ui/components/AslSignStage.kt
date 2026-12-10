@@ -7,11 +7,11 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,7 +19,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,10 +34,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,7 +55,6 @@ import com.example.ui.theme.GlassCapsuleBorder
 import com.example.ui.theme.GlassCapsuleFill
 import com.example.ui.theme.GlassTextPrimary
 import com.example.ui.theme.GlassTextSecondary
-import kotlinx.coroutines.delay
 
 /**
  * Large upper visual ASL stage displayed above [SignReplySheet] so the Deaf / non-speaking
@@ -67,8 +64,10 @@ import kotlinx.coroutines.delay
 fun AslSignStage(
     replyTokens: List<SignTranscriptToken>,
     activePlaybackStep: Int?,
+    activePlaybackLetter: Int = 0,
     isPlayingSequence: Boolean,
     onSelectStep: (Int) -> Unit,
+    onSelectLetter: (Int, Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val stageShape = RoundedCornerShape(28.dp)
@@ -145,6 +144,15 @@ fun AslSignStage(
 
         val currentIdx = (activePlaybackStep ?: 0).coerceIn(0, replyTokens.lastIndex)
         val activeToken = replyTokens[currentIdx]
+        val currentLetterIdx = when (activeToken) {
+            is SignTranscriptToken.FingerspelledWord ->
+                activePlaybackLetter.coerceIn(0, (activeToken.letters.size - 1).coerceAtLeast(0))
+            is SignTranscriptToken.WordSign -> 0
+        }
+        val canStepPrev = currentIdx > 0 || (activeToken is SignTranscriptToken.FingerspelledWord && currentLetterIdx > 0)
+        val canStepNext = currentIdx < replyTokens.lastIndex ||
+            (activeToken is SignTranscriptToken.FingerspelledWord && currentLetterIdx < activeToken.letters.lastIndex)
+
         val accentColor = when (activeToken) {
             is SignTranscriptToken.WordSign -> AuroraCyan
             is SignTranscriptToken.FingerspelledWord -> AuroraMint
@@ -156,21 +164,27 @@ fun AslSignStage(
             verticalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.fillMaxSize()
         ) {
-            // Top step bar with Prev / Next controls
+            // Top step bar with Prev / Next controls (steps letter-by-letter inside long words too)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 IconButton(
-                    onClick = { if (currentIdx > 0) onSelectStep(currentIdx - 1) },
-                    enabled = currentIdx > 0,
+                    onClick = {
+                        if (activeToken is SignTranscriptToken.FingerspelledWord && currentLetterIdx > 0) {
+                            onSelectLetter(currentIdx, currentLetterIdx - 1)
+                        } else if (currentIdx > 0) {
+                            onSelectStep(currentIdx - 1)
+                        }
+                    },
+                    enabled = canStepPrev,
                     modifier = Modifier.testTag("stage_prev_button")
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                         contentDescription = stringResource(R.string.stage_prev_cd),
-                        tint = if (currentIdx > 0) GlassTextPrimary else GlassTextSecondary.copy(alpha = 0.3f)
+                        tint = if (canStepPrev) GlassTextPrimary else GlassTextSecondary.copy(alpha = 0.3f)
                     )
                 }
 
@@ -186,14 +200,22 @@ fun AslSignStage(
                 )
 
                 IconButton(
-                    onClick = { if (currentIdx < replyTokens.lastIndex) onSelectStep(currentIdx + 1) },
-                    enabled = currentIdx < replyTokens.lastIndex,
+                    onClick = {
+                        if (activeToken is SignTranscriptToken.FingerspelledWord &&
+                            currentLetterIdx < activeToken.letters.lastIndex
+                        ) {
+                            onSelectLetter(currentIdx, currentLetterIdx + 1)
+                        } else if (currentIdx < replyTokens.lastIndex) {
+                            onSelectStep(currentIdx + 1)
+                        }
+                    },
+                    enabled = canStepNext,
                     modifier = Modifier.testTag("stage_next_button")
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                         contentDescription = stringResource(R.string.stage_next_cd),
-                        tint = if (currentIdx < replyTokens.lastIndex) {
+                        tint = if (canStepNext) {
                             GlassTextPrimary
                         } else {
                             GlassTextSecondary.copy(alpha = 0.3f)
@@ -271,19 +293,15 @@ fun AslSignStage(
                     }
 
                     is SignTranscriptToken.FingerspelledWord -> {
-                        var activeLetterIndex by remember(token.word, currentIdx) { mutableIntStateOf(0) }
-                        LaunchedEffect(token.word, currentIdx, isPlayingSequence) {
-                            if (token.letters.size > 1) {
-                                while (true) {
-                                    delay(if (isPlayingSequence) 420L else 850L)
-                                    activeLetterIndex = (activeLetterIndex + 1) % token.letters.size
-                                }
-                            } else {
-                                activeLetterIndex = 0
+                        val safeIdx = currentLetterIdx.coerceIn(0, (token.letters.size - 1).coerceAtLeast(0))
+                        val currentLetter = token.letters.getOrNull(safeIdx)
+                        val letterRowState = rememberLazyListState()
+
+                        LaunchedEffect(token.word, currentIdx, safeIdx) {
+                            if (safeIdx in token.letters.indices) {
+                                letterRowState.animateScrollToItem(safeIdx)
                             }
                         }
-                        val safeIdx = activeLetterIndex.coerceIn(0, (token.letters.size - 1).coerceAtLeast(0))
-                        val currentLetter = token.letters.getOrNull(safeIdx)
 
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -310,14 +328,18 @@ fun AslSignStage(
                                     signId = currentLetter?.id ?: "letter_a",
                                     modifier = Modifier.size(artSize * 0.78f),
                                     accentColor = AuroraMint,
-                                    animateMotion = true
+                                    animateMotion = isPlayingSequence
                                 )
                             }
 
                             Spacer(modifier = Modifier.height(6.dp))
 
                             Text(
-                                text = "${token.word}  •  ${currentLetter?.gloss ?: ""}",
+                                text = if (token.letters.size > 1) {
+                                    "${token.word}  •  ${safeIdx + 1}/${token.letters.size}: ${currentLetter?.gloss ?: ""}"
+                                } else {
+                                    "${token.word}  •  ${currentLetter?.gloss ?: ""}"
+                                },
                                 style = if (isCompactStage) {
                                     MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                                 } else {
@@ -325,16 +347,19 @@ fun AslSignStage(
                                 },
                                 color = AuroraMint,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("stage_fingerspell_label")
                             )
 
                             if (!isCompactStage && token.letters.size > 1) {
                                 Spacer(modifier = Modifier.height(6.dp))
-                                Row(
+                                LazyRow(
+                                    state = letterRowState,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                                    contentPadding = PaddingValues(horizontal = 8.dp),
+                                    modifier = Modifier.testTag("stage_letter_chips_row")
                                 ) {
-                                    token.letters.forEachIndexed { idx, letter ->
+                                    itemsIndexed(token.letters) { idx, letter ->
                                         val selected = idx == safeIdx
                                         Text(
                                             text = letter.gloss,
@@ -350,8 +375,9 @@ fun AslSignStage(
                                                     if (selected) AuroraMint else GlassCapsuleBorder,
                                                     RoundedCornerShape(8.dp)
                                                 )
-                                                .clickable { activeLetterIndex = idx }
+                                                .clickable { onSelectLetter(currentIdx, idx) }
                                                 .padding(horizontal = 8.dp, vertical = 4.dp)
+                                                .testTag("stage_letter_chip_$idx")
                                         )
                                     }
                                 }

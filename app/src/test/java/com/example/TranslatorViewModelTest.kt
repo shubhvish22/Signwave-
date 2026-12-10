@@ -398,4 +398,65 @@ class TranslatorViewModelTest {
             verify { mockEngine.isLifecyclePaused = false }
         }
     }
+
+    @Test
+    fun longFingerspelledWordPlaysEveryLetterAndResumesFromPausedLetter() = runTest(testDispatcher) {
+        runWithViewModel(clockProvider = { testScheduler.currentTime }) { viewModel ->
+            viewModel.openReplySheet()
+            viewModel.submitReplyText("Hippopotamus")
+            runCurrent()
+
+            val initial = viewModel.uiState.value
+            assertEquals(1, initial.replyTokens.size)
+            val wordToken = initial.replyTokens.first() as SignTranscriptToken.FingerspelledWord
+            assertEquals("HIPPOPOTAMUS", wordToken.word)
+            assertEquals(12, wordToken.letters.size)
+            assertEquals(0, initial.activePlaybackStep)
+            assertEquals(0, initial.activePlaybackLetter)
+
+            // Play starts cleanly even for a single long fingerspelled word
+            viewModel.toggleReplyPlayback()
+            runCurrent()
+            assertTrue(viewModel.uiState.value.isPlayingReplySequence)
+            assertEquals(0, viewModel.uiState.value.activePlaybackLetter)
+
+            // Advance across 5 letters (5 * 520ms) -> sits at index 5 ('P') without resetting halfway
+            advanceTimeBy(5L * 520L)
+            runCurrent()
+            assertTrue(viewModel.uiState.value.isPlayingReplySequence)
+            assertEquals(0, viewModel.uiState.value.activePlaybackStep)
+            assertEquals(5, viewModel.uiState.value.activePlaybackLetter)
+
+            // Pause halfway -> keeps exact paused letter index (5)
+            viewModel.toggleReplyPlayback()
+            runCurrent()
+            assertEquals(false, viewModel.uiState.value.isPlayingReplySequence)
+            assertEquals(0, viewModel.uiState.value.activePlaybackStep)
+            assertEquals(5, viewModel.uiState.value.activePlaybackLetter)
+
+            // Resume -> continues from letter 5 through final letter 11 ('S')
+            viewModel.toggleReplyPlayback()
+            runCurrent()
+            assertTrue(viewModel.uiState.value.isPlayingReplySequence)
+            assertEquals(5, viewModel.uiState.value.activePlaybackLetter)
+
+            advanceTimeBy(6L * 520L)
+            runCurrent()
+            assertTrue(viewModel.uiState.value.isPlayingReplySequence)
+            assertEquals(11, viewModel.uiState.value.activePlaybackLetter)
+
+            // Final letter finishes -> resets cleanly to (0, 0)
+            advanceTimeBy(520L)
+            runCurrent()
+            assertEquals(false, viewModel.uiState.value.isPlayingReplySequence)
+            assertEquals(0, viewModel.uiState.value.activePlaybackStep)
+            assertEquals(0, viewModel.uiState.value.activePlaybackLetter)
+
+            // Selecting a letter chip jumps directly to that letter
+            viewModel.selectPlaybackLetter(0, 7)
+            runCurrent()
+            assertEquals(0, viewModel.uiState.value.activePlaybackStep)
+            assertEquals(7, viewModel.uiState.value.activePlaybackLetter)
+        }
+    }
 }

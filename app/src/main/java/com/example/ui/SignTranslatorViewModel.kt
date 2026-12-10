@@ -76,6 +76,7 @@ data class SignTranslatorUiState(
     val isListeningForReply: Boolean = false,
     val speechPartialText: String = "",
     val activePlaybackStep: Int? = null,
+    val activePlaybackLetter: Int = 0,
     val isPlayingReplySequence: Boolean = false,
     // Record ON / OFF capture toggle & Room Message Inbox
     val isRecording: Boolean = false,
@@ -606,7 +607,8 @@ class SignTranslatorViewModel internal constructor(
                 replySourceText = clean,
                 replyGlossSummary = summary,
                 replyTokens = tokens,
-                activePlaybackStep = if (tokens.isNotEmpty()) 0 else null
+                activePlaybackStep = if (tokens.isNotEmpty()) 0 else null,
+                activePlaybackLetter = 0
             )
         }
     }
@@ -619,15 +621,31 @@ class SignTranslatorViewModel internal constructor(
                 replySourceText = "",
                 replyGlossSummary = "",
                 replyTokens = emptyList(),
-                activePlaybackStep = null
+                activePlaybackStep = null,
+                activePlaybackLetter = 0
             )
         }
     }
 
     fun selectPlaybackStep(index: Int) {
+        selectPlaybackLetter(stepIndex = index, letterIndex = 0)
+    }
+
+    fun selectPlaybackLetter(stepIndex: Int, letterIndex: Int) {
         stopPlayback()
-        if (index in _uiState.value.replyTokens.indices) {
-            _uiState.update { it.copy(activePlaybackStep = index) }
+        val tokens = _uiState.value.replyTokens
+        if (stepIndex in tokens.indices) {
+            val safeLetter = when (val token = tokens[stepIndex]) {
+                is SignTranscriptToken.WordSign -> 0
+                is SignTranscriptToken.FingerspelledWord ->
+                    letterIndex.coerceIn(0, (token.letters.size - 1).coerceAtLeast(0))
+            }
+            _uiState.update {
+                it.copy(
+                    activePlaybackStep = stepIndex,
+                    activePlaybackLetter = safeLetter
+                )
+            }
         }
     }
 
@@ -639,25 +657,72 @@ class SignTranslatorViewModel internal constructor(
         val tokens = _uiState.value.replyTokens
         if (tokens.isEmpty()) return
 
-        val startIndex = (_uiState.value.activePlaybackStep ?: 0).coerceIn(tokens.indices)
+        val totalSteps = tokens.sumOf { token ->
+            when (token) {
+                is SignTranscriptToken.WordSign -> 1
+                is SignTranscriptToken.FingerspelledWord -> token.letters.size.coerceAtLeast(1)
+            }
+        }
+        if (totalSteps <= 1) return
+
+        val startStep = (_uiState.value.activePlaybackStep ?: 0).coerceIn(tokens.indices)
+        val startLetter = _uiState.value.activePlaybackLetter.coerceAtLeast(0)
         playbackJob?.cancel()
         _uiState.update {
             it.copy(
                 isPlayingReplySequence = true,
-                activePlaybackStep = startIndex
+                activePlaybackStep = startStep,
+                activePlaybackLetter = startLetter
             )
         }
         playbackJob = viewModelScope.launch(safeScopeHandler) {
-            var current = startIndex
-            while (isActive && current < tokens.size) {
-                _uiState.update { it.copy(activePlaybackStep = current) }
-                delay(PLAYBACK_STEP_MS)
-                current++
+            var currentStep = startStep
+            var initialLetter = startLetter
+            while (isActive && currentStep < tokens.size) {
+                when (val token = tokens[currentStep]) {
+                    is SignTranscriptToken.WordSign -> {
+                        _uiState.update {
+                            it.copy(
+                                activePlaybackStep = currentStep,
+                                activePlaybackLetter = 0
+                            )
+                        }
+                        delay(PLAYBACK_STEP_MS)
+                    }
+
+                    is SignTranscriptToken.FingerspelledWord -> {
+                        val letterCount = token.letters.size
+                        if (letterCount <= 1) {
+                            _uiState.update {
+                                it.copy(
+                                    activePlaybackStep = currentStep,
+                                    activePlaybackLetter = 0
+                                )
+                            }
+                            delay(PLAYBACK_STEP_MS)
+                        } else {
+                            var currentLetter = initialLetter.coerceIn(0, letterCount - 1)
+                            while (isActive && currentLetter < letterCount) {
+                                _uiState.update {
+                                    it.copy(
+                                        activePlaybackStep = currentStep,
+                                        activePlaybackLetter = currentLetter
+                                    )
+                                }
+                                delay(LETTER_PLAYBACK_STEP_MS)
+                                currentLetter++
+                            }
+                        }
+                    }
+                }
+                currentStep++
+                initialLetter = 0
             }
             _uiState.update {
                 it.copy(
                     isPlayingReplySequence = false,
-                    activePlaybackStep = 0
+                    activePlaybackStep = 0,
+                    activePlaybackLetter = 0
                 )
             }
         }
@@ -724,5 +789,6 @@ class SignTranslatorViewModel internal constructor(
         private const val RECORD_TIMER_TICK_MS = 1_000L
         private const val TOAST_DURATION_MS = 1_400L
         private const val PLAYBACK_STEP_MS = 1_150L
+        private const val LETTER_PLAYBACK_STEP_MS = 520L
     }
 }

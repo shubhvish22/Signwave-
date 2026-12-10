@@ -92,12 +92,14 @@ fun SignReplySheet(
     isListening: Boolean,
     speechPartialText: String,
     activePlaybackStep: Int?,
+    activePlaybackLetter: Int = 0,
     isPlayingSequence: Boolean,
     onInputChange: (String) -> Unit,
     onSubmitText: (String) -> Unit,
     onToggleListening: () -> Unit,
     onTogglePlayback: () -> Unit,
     onSelectStep: (Int) -> Unit,
+    onSelectLetter: (Int, Int) -> Unit = { _, _ -> },
     onClearTranscript: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
@@ -111,7 +113,7 @@ fun SignReplySheet(
         modifier = modifier
     ) {
         val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-        val flattenedSigns = flattenTokensForPlayback(replyTokens)
+        val totalAnimationSteps = countTotalAnimationSteps(replyTokens)
         val listState = rememberLazyListState()
 
         LaunchedEffect(activePlaybackStep) {
@@ -289,7 +291,7 @@ fun SignReplySheet(
                             }
                         }
 
-                        if (flattenedSigns.size > 1) {
+                        if (totalAnimationSteps > 1) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -346,7 +348,9 @@ fun SignReplySheet(
                                         word = token.word,
                                         letters = token.letters,
                                         isHighlighted = isActive,
-                                        onClick = { onSelectStep(index) }
+                                        activeLetterIndex = if (isActive) activePlaybackLetter else null,
+                                        onClick = { onSelectStep(index) },
+                                        onSelectLetter = { letterIdx -> onSelectLetter(index, letterIdx) }
                                     )
                                 }
                             }
@@ -541,15 +545,24 @@ private fun FingerspelledWordCard(
     word: String,
     letters: List<SignDefinition>,
     isHighlighted: Boolean,
-    onClick: () -> Unit
+    activeLetterIndex: Int?,
+    onClick: () -> Unit,
+    onSelectLetter: (Int) -> Unit
 ) {
     val borderColor = if (isHighlighted) AuroraMint else GlassCapsuleBorder
     val bgColor = if (isHighlighted) AuroraMint.copy(alpha = 0.12f) else GlassMeaningPillFill
+    val letterRowState = rememberLazyListState()
+
+    LaunchedEffect(isHighlighted, activeLetterIndex) {
+        if (isHighlighted && activeLetterIndex != null && activeLetterIndex in letters.indices) {
+            letterRowState.animateScrollToItem(activeLetterIndex)
+        }
+    }
 
     Column(
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier
-            .widthIn(min = 112.dp, max = 240.dp)
+            .widthIn(min = 112.dp, max = 260.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(bgColor)
             .border(if (isHighlighted) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(18.dp))
@@ -565,38 +578,49 @@ private fun FingerspelledWordCard(
             overflow = TextOverflow.Ellipsis
         )
 
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            letters.chunked(4).forEach { rowLetters ->
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    rowLetters.forEach { letter ->
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                            modifier = Modifier
-                                .width(38.dp)
-                                .height(48.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(GlassCapsuleFill)
-                                .border(1.dp, GlassCapsuleBorder, RoundedCornerShape(10.dp))
-                                .padding(vertical = 3.dp)
-                        ) {
-                            AslHandIllustration(
-                                signId = letter.id,
-                                modifier = Modifier.size(26.dp),
-                                accentColor = AuroraMint,
-                                showMotionCues = true
-                            )
-                            Text(
-                                text = letter.gloss,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = AuroraMint
-                            )
-                        }
-                    }
+        LazyRow(
+            state = letterRowState,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            itemsIndexed(letters) { idx, letter ->
+                val isCurrentLetter = isHighlighted && activeLetterIndex == idx
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .width(38.dp)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (isCurrentLetter) AuroraMint.copy(alpha = 0.24f) else GlassCapsuleFill)
+                        .border(
+                            width = if (isCurrentLetter) 1.4.dp else 1.dp,
+                            color = if (isCurrentLetter) AuroraMint else GlassCapsuleBorder,
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                        .clickable { onSelectLetter(idx) }
+                        .padding(vertical = 3.dp)
+                ) {
+                    AslHandIllustration(
+                        signId = letter.id,
+                        modifier = Modifier.size(26.dp),
+                        accentColor = AuroraMint,
+                        showMotionCues = true
+                    )
+                    Text(
+                        text = letter.gloss,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (isCurrentLetter) GlassTextPrimary else AuroraMint
+                    )
                 }
             }
         }
     }
 }
 
-private fun flattenTokensForPlayback(tokens: List<SignTranscriptToken>): List<SignTranscriptToken> = tokens
+private fun countTotalAnimationSteps(tokens: List<SignTranscriptToken>): Int =
+    tokens.sumOf { token ->
+        when (token) {
+            is SignTranscriptToken.WordSign -> 1
+            is SignTranscriptToken.FingerspelledWord -> token.letters.size.coerceAtLeast(1)
+        }
+    }

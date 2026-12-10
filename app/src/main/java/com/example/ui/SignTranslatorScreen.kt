@@ -290,6 +290,7 @@ fun SignTranslatorScreen(
         },
         onToggleReplyPlayback = viewModel::toggleReplyPlayback,
         onSelectReplyStep = viewModel::selectPlaybackStep,
+        onSelectReplyLetter = viewModel::selectPlaybackLetter,
         onClearReplyTranscript = viewModel::clearReplyTranscript,
         onRequestPermission = {
             runCatching { permissionLauncher.launch(Manifest.permission.CAMERA) }
@@ -335,6 +336,7 @@ fun SignTranslatorContent(
     onToggleReplyListening: () -> Unit = {},
     onToggleReplyPlayback: () -> Unit = {},
     onSelectReplyStep: (Int) -> Unit = {},
+    onSelectReplyLetter: (Int, Int) -> Unit = { _, _ -> },
     onClearReplyTranscript: () -> Unit = {},
     onRequestPermission: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
@@ -585,8 +587,10 @@ fun SignTranslatorContent(
                 AslSignStage(
                     replyTokens = uiState.replyTokens,
                     activePlaybackStep = uiState.activePlaybackStep,
+                    activePlaybackLetter = uiState.activePlaybackLetter,
                     isPlayingSequence = uiState.isPlayingReplySequence,
                     onSelectStep = onSelectReplyStep,
+                    onSelectLetter = onSelectReplyLetter,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
@@ -603,12 +607,14 @@ fun SignTranslatorContent(
                     isListening = uiState.isListeningForReply,
                     speechPartialText = uiState.speechPartialText,
                     activePlaybackStep = uiState.activePlaybackStep,
+                    activePlaybackLetter = uiState.activePlaybackLetter,
                     isPlayingSequence = uiState.isPlayingReplySequence,
                     onInputChange = onReplyInputChange,
                     onSubmitText = onSubmitReplyText,
                     onToggleListening = onToggleReplyListening,
                     onTogglePlayback = onToggleReplyPlayback,
                     onSelectStep = onSelectReplyStep,
+                    onSelectLetter = onSelectReplyLetter,
                     onClearTranscript = onClearReplyTranscript,
                     onClose = onCloseReplySheet
                 )
