@@ -9,6 +9,7 @@ import com.example.audio.SpeechInputController
 import com.example.audio.VoiceSpeaker
 import com.example.data.SignDefinition
 import com.example.data.SignDictionaryRepository
+import com.example.data.local.InMemoryMessageInboxStore
 import com.example.ml.HandPoint3D
 import com.example.ml.NormalizedHand
 import com.example.ml.NormalizedHandFrame
@@ -83,6 +84,7 @@ class TranslatorViewModelTest {
 
     private suspend fun runWithViewModel(
         clockProvider: () -> Long,
+        inboxStore: InMemoryMessageInboxStore = InMemoryMessageInboxStore(),
         block: suspend (SignTranslatorViewModel) -> Unit
     ) {
         val store = ViewModelStore()
@@ -103,7 +105,9 @@ class TranslatorViewModelTest {
                     ),
                     phraseAssembler = PhraseAssembler(punctuationPauseMs = 3_500L),
                     clockMs = clockProvider,
-                    recognitionEngineProvider = { _, _ -> mockEngine }
+                    recognitionEngineProvider = { _, _ -> mockEngine },
+                    inboxStore = inboxStore,
+                    wallClockMs = clockProvider
                 ) as T
             }
         }
@@ -299,6 +303,45 @@ class TranslatorViewModelTest {
             assertEquals(0, viewModel.uiState.value.handsDetectedCount)
             assertNull(viewModel.uiState.value.candidateSign)
             assertEquals(0f, viewModel.uiState.value.lockInProgress, 1e-4f)
+        }
+    }
+
+    @Test
+    fun recordToggleCapturesOnAndAnalyzesSpeaksAndSavesToInboxOnOff() = runTest(testDispatcher) {
+        val fakeInbox = InMemoryMessageInboxStore()
+        runWithViewModel(clockProvider = { testScheduler.currentTime }, inboxStore = fakeInbox) { viewModel ->
+            // Turn Record ON -> clears buffer & begins counting elapsed seconds
+            viewModel.onToggleRecord()
+            runCurrent()
+            assertTrue(viewModel.uiState.value.isRecording)
+            assertEquals(0, viewModel.uiState.value.elapsedSeconds)
+
+            advanceTimeBy(1_000L)
+            runCurrent()
+            assertEquals(1, viewModel.uiState.value.elapsedSeconds)
+
+            // Capture signs while recording ON -> buffered without premature TTS or inbox save
+            emitStaticSign(viewModel, "sign_thank_you", 1_200L)
+            emitStaticSign(viewModel, "sign_help", 1_600L)
+            runCurrent()
+
+            assertEquals(2, viewModel.uiState.value.capturedSignCount)
+            assertTrue(viewModel.uiState.value.inboxMessages.isEmpty())
+            verify(exactly = 0) { mockSpeaker.replayImmediately(any()) }
+
+            // Turn Record OFF -> stops immediately, analyzes sequence, writes bubble, speaks & saves to inbox
+            viewModel.onToggleRecord()
+            runCurrent()
+
+            val afterStop = viewModel.uiState.value
+            assertEquals(false, afterStop.isRecording)
+            assertEquals(0, afterStop.capturedSignCount)
+            assertEquals("Thank you for your help.", afterStop.transcript)
+            verify(exactly = 1) { mockSpeaker.replayImmediately("Thank you for your help.") }
+
+            assertEquals(1, afterStop.inboxMessages.size)
+            assertEquals("Thank you for your help.", afterStop.inboxMessages.first().text)
+            assertEquals("THANK YOU • HELP", afterStop.inboxMessages.first().glossSequence)
         }
     }
 }

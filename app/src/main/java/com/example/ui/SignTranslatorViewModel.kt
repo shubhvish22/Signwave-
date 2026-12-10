@@ -12,12 +12,20 @@ import com.example.audio.SpeechToSignListener
 import com.example.audio.VoiceSpeaker
 import com.example.data.SignDefinition
 import com.example.data.SignDictionaryRepository
+import com.example.data.local.ConversationEntity
+import com.example.data.local.InMemoryMessageInboxStore
+import com.example.data.local.MessageEntity
+import com.example.data.local.MessageInboxStore
+import com.example.data.local.RoomMessageInboxRepository
+import com.example.data.local.SignWaveDatabase
+import com.example.ml.CapturedSignEvent
 import com.example.ml.HandLandmarkerEngine
 import com.example.ml.NormalizedHandFrame
 import com.example.ml.PhraseAssembler
 import com.example.ml.RawSignPrediction
 import com.example.ml.SignLanguageTranslator
 import com.example.ml.SignRecognitionEngine
+import com.example.ml.SignSessionAnalyzer
 import com.example.ml.SignTranscriptToken
 import com.example.ml.TemporalStabilityFilter
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -68,7 +76,15 @@ data class SignTranslatorUiState(
     val isListeningForReply: Boolean = false,
     val speechPartialText: String = "",
     val activePlaybackStep: Int? = null,
-    val isPlayingReplySequence: Boolean = false
+    val isPlayingReplySequence: Boolean = false,
+    // Record ON / OFF capture toggle & Room Message Inbox
+    val isRecording: Boolean = false,
+    val elapsedSeconds: Int = 0,
+    val capturedSignCount: Int = 0,
+    val liveCapturedGlosses: String = "",
+    val isInboxOpen: Boolean = false,
+    val inboxMessages: List<MessageEntity> = emptyList(),
+    val inboxConversations: List<ConversationEntity> = emptyList()
 )
 
 class SignTranslatorViewModel internal constructor(
@@ -82,7 +98,9 @@ class SignTranslatorViewModel internal constructor(
     recognitionEngineProvider: (
         SignDictionaryRepository,
         (NormalizedHandFrame, RawSignPrediction?) -> Unit
-    ) -> SignRecognitionEngine
+    ) -> SignRecognitionEngine,
+    private val inboxStore: MessageInboxStore = InMemoryMessageInboxStore(),
+    private val wallClockMs: () -> Long = { System.currentTimeMillis() }
 ) : AndroidViewModel(application) {
 
     constructor(application: Application) : this(
@@ -100,7 +118,10 @@ class SignTranslatorViewModel internal constructor(
                 onFrameRecognized = onRecognized,
                 onPipelineError = { /* Gracefully allow camera preview to remain active */ }
             )
-        }
+        },
+        inboxStore = RoomMessageInboxRepository(
+            SignWaveDatabase.getInstance(application).inboxDao()
+        )
     )
 
     private val signLanguageTranslator = SignLanguageTranslator(dictionary)
@@ -114,6 +135,8 @@ class SignTranslatorViewModel internal constructor(
 
     private var toastJob: Job? = null
     private var playbackJob: Job? = null
+    private var recordingTimerJob: Job? = null
+    private val capturedEvents = mutableListOf<CapturedSignEvent>()
     private val stateLock = Any()
     private val safeScopeHandler = CoroutineExceptionHandler { _, _ -> }
 
@@ -155,6 +178,23 @@ class SignTranslatorViewModel internal constructor(
                     it.copy(
                         isListeningForReply = listening,
                         speechPartialText = partial
+                    )
+                }
+            }
+        }
+
+        // Observe Room Message Inbox conversations and messages reactively
+        viewModelScope.launch(safeScopeHandler) {
+            combine(
+                inboxStore.conversations,
+                inboxStore.messages
+            ) { conversations, messages ->
+                conversations to messages
+            }.collect { (conversations, messages) ->
+                _uiState.update {
+                    it.copy(
+                        inboxConversations = conversations,
+                        inboxMessages = messages
                     )
                 }
             }
@@ -203,24 +243,54 @@ class SignTranslatorViewModel internal constructor(
         if (committed != null) {
             val definition = dictionary.getById(committed.signId)
             if (definition != null) {
-                val updatedTranscript = synchronized(stateLock) {
-                    phraseAssembler.appendSign(definition, frame.timestampMs)
+                val recordingActive = _uiState.value.isRecording
+                if (recordingActive) {
+                    val (count, preview) = synchronized(stateLock) {
+                        capturedEvents.add(
+                            CapturedSignEvent.fromDefinition(
+                                definition = definition,
+                                confidence = committed.confidence,
+                                timestampMs = frame.timestampMs
+                            )
+                        )
+                        val recent = capturedEvents.takeLast(4).joinToString(" • ") { it.gloss }
+                        capturedEvents.size to recent
+                    }
+                    _uiState.update { current ->
+                        current.copy(
+                            activeSign = ActiveSignBanner(
+                                sign = definition,
+                                confidence = committed.confidence,
+                                detectedAtMs = frame.timestampMs
+                            ),
+                            candidateSign = null,
+                            lockInProgress = 0f,
+                            capturedSignCount = count,
+                            liveCapturedGlosses = preview,
+                            lastConfidence = committed.confidence,
+                            handsDetectedCount = handCount
+                        )
+                    }
+                } else {
+                    val updatedTranscript = synchronized(stateLock) {
+                        phraseAssembler.appendSign(definition, frame.timestampMs)
+                    }
+                    _uiState.update { current ->
+                        current.copy(
+                            activeSign = ActiveSignBanner(
+                                sign = definition,
+                                confidence = committed.confidence,
+                                detectedAtMs = frame.timestampMs
+                            ),
+                            candidateSign = null,
+                            lockInProgress = 0f,
+                            transcript = updatedTranscript,
+                            lastConfidence = committed.confidence,
+                            handsDetectedCount = handCount
+                        )
+                    }
+                    speaker.speakDetectedSign(definition.spokenPhrase)
                 }
-                _uiState.update { current ->
-                    current.copy(
-                        activeSign = ActiveSignBanner(
-                            sign = definition,
-                            confidence = committed.confidence,
-                            detectedAtMs = frame.timestampMs
-                        ),
-                        candidateSign = null,
-                        lockInProgress = 0f,
-                        transcript = updatedTranscript,
-                        lastConfidence = committed.confidence,
-                        handsDetectedCount = handCount
-                    )
-                }
-                speaker.speakDetectedSign(definition.spokenPhrase)
                 return
             }
         }
@@ -246,6 +316,111 @@ class SignTranslatorViewModel internal constructor(
                 )
             }
         }
+    }
+
+    fun onToggleRecord() {
+        if (_uiState.value.isRecording) {
+            stopRecordingAndAnalyze()
+        } else {
+            startRecordingCapture()
+        }
+    }
+
+    private fun startRecordingCapture() {
+        recordingTimerJob?.cancel()
+        speaker.stop()
+        handLandmarkerEngine.resetMotionState()
+        synchronized(stateLock) {
+            capturedEvents.clear()
+            stabilityFilter.reset()
+        }
+        _lockInProgress.value = 0f
+        _uiState.update {
+            it.copy(
+                isRecording = true,
+                elapsedSeconds = 0,
+                capturedSignCount = 0,
+                liveCapturedGlosses = "",
+                candidateSign = null,
+                lockInProgress = 0f
+            )
+        }
+        recordingTimerJob = viewModelScope.launch(safeScopeHandler) {
+            while (isActive) {
+                delay(RECORD_TIMER_TICK_MS)
+                _uiState.update { state ->
+                    if (!state.isRecording) state else state.copy(elapsedSeconds = state.elapsedSeconds + 1)
+                }
+            }
+        }
+    }
+
+    private fun stopRecordingAndAnalyze() {
+        recordingTimerJob?.cancel()
+        recordingTimerJob = null
+
+        val snapshot = synchronized(stateLock) {
+            val copy = capturedEvents.toList()
+            capturedEvents.clear()
+            stabilityFilter.reset()
+            copy
+        }
+        _lockInProgress.value = 0f
+
+        val analysis = SignSessionAnalyzer.analyzeSequence(snapshot)
+        _uiState.update {
+            it.copy(
+                isRecording = false,
+                elapsedSeconds = 0,
+                capturedSignCount = 0,
+                liveCapturedGlosses = "",
+                transcript = analysis.sentence,
+                lastConfidence = if (analysis.capturedSignCount > 0) analysis.averageConfidence else 0f,
+                candidateSign = null,
+                lockInProgress = 0f
+            )
+        }
+
+        if (analysis.capturedSignCount > 0) {
+            speaker.replayImmediately(analysis.sentence)
+            val savedAtMs = wallClockMs()
+            viewModelScope.launch(safeScopeHandler) {
+                inboxStore.saveCapturedMessage(
+                    text = analysis.sentence,
+                    glossSequence = analysis.glossSequence,
+                    confidence = analysis.averageConfidence,
+                    signCount = analysis.capturedSignCount,
+                    timestampMs = savedAtMs
+                )
+            }
+        }
+    }
+
+    fun openInbox() {
+        _uiState.update { it.copy(isInboxOpen = true) }
+    }
+
+    fun closeInbox() {
+        _uiState.update { it.copy(isInboxOpen = false) }
+    }
+
+    fun speakInboxMessage(text: String) {
+        if (text.isNotBlank()) {
+            speaker.replayImmediately(text)
+        }
+    }
+
+    fun deleteInboxMessage(messageId: Long) {
+        viewModelScope.launch(safeScopeHandler) {
+            inboxStore.deleteMessage(messageId)
+        }
+    }
+
+    fun clearInbox(clearedLabel: String) {
+        viewModelScope.launch(safeScopeHandler) {
+            inboxStore.clearInbox()
+        }
+        showToast(clearedLabel)
     }
 
     fun setFocusPeek(active: Boolean) {
@@ -333,15 +508,25 @@ class SignTranslatorViewModel internal constructor(
     // Two-way Reply in Sign Language actions
 
     fun openReplySheet() {
+        if (_uiState.value.isRecording) {
+            recordingTimerJob?.cancel()
+            recordingTimerJob = null
+        }
         speaker.stop()
         handLandmarkerEngine.isAnalysisPaused = true
         handLandmarkerEngine.resetMotionState()
         synchronized(stateLock) {
+            capturedEvents.clear()
             stabilityFilter.reset()
         }
         _lockInProgress.value = 0f
         _uiState.update {
             it.copy(
+                isRecording = false,
+                elapsedSeconds = 0,
+                capturedSignCount = 0,
+                liveCapturedGlosses = "",
+                isInboxOpen = false,
                 isReplySheetOpen = true,
                 candidateSign = null,
                 lockInProgress = 0f
@@ -479,6 +664,7 @@ class SignTranslatorViewModel internal constructor(
 
     override fun onCleared() {
         super.onCleared()
+        recordingTimerJob?.cancel()
         stopPlayback()
         handLandmarkerEngine.close()
         speaker.close()
@@ -488,6 +674,7 @@ class SignTranslatorViewModel internal constructor(
     companion object {
         const val CAPSULE_TIMEOUT_MS = 2_500L
         private const val TICK_INTERVAL_MS = 250L
+        private const val RECORD_TIMER_TICK_MS = 1_000L
         private const val TOAST_DURATION_MS = 1_400L
         private const val PLAYBACK_STEP_MS = 1_150L
     }

@@ -36,6 +36,27 @@
     <string name="live_tracking_two_hands">2 hands detected — reading sign</string>
     <string name="live_locking_sign">Signing: %1$s</string>
 
+    <!-- Record ON/OFF Toggle & Local Room Message Inbox -->
+    <string name="record_toggle_off">Record</string>
+    <string name="record_toggle_on">Stop &amp; Translate • %1$s</string>
+    <string name="cd_record_toggle_off">Record OFF. Tap to start capturing sign gestures.</string>
+    <string name="cd_record_toggle_on">Recording ON (%1$s). Tap to stop, analyze signs, and translate.</string>
+    <string name="recording_hud_status">REC • %1$s</string>
+    <string name="recording_hud_signs_count">%1$d signs</string>
+    <string name="inbox_button_label">Inbox</string>
+    <string name="cd_open_inbox">Open saved translated message inbox (%1$d messages).</string>
+    <string name="inbox_title">Message Inbox</string>
+    <string name="inbox_subtitle_count">%1$d saved translations</string>
+    <string name="inbox_subtitle_empty">Saved sign translations</string>
+    <string name="inbox_empty_title">No saved messages yet</string>
+    <string name="inbox_empty_hint">Tap Record to capture signs, then tap Stop &amp; Translate to save the sentence here.</string>
+    <string name="inbox_clear_cd">Clear all saved messages</string>
+    <string name="inbox_close_cd">Close message inbox</string>
+    <string name="inbox_speak_cd">Speak saved message</string>
+    <string name="inbox_copy_cd">Copy saved message</string>
+    <string name="inbox_delete_cd">Delete saved message</string>
+    <string name="inbox_cleared_toast">Inbox cleared</string>
+
     <!-- Two-Way Reply in Sign (Speech / Text -> Sign Language Transcript) -->
     <string name="reply_in_sign_pill">To Sign</string>
     <string name="cd_open_reply_sheet">Speak or type a message to translate into a sign language transcript for the other person.</string>
