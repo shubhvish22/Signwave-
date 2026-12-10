@@ -31,6 +31,14 @@ class LandmarkGestureClassifier {
     }
 
     fun classify(frame: NormalizedHandFrame): RawSignPrediction? {
+        classifyMotionOrTwoHand(frame)?.let { return it }
+        return classifyStatic(frame)
+    }
+
+    /**
+     * Updates the temporal motion ring buffer and classifies two-hand and multi-frame dynamic signs.
+     */
+    fun classifyMotionOrTwoHand(frame: NormalizedHandFrame): RawSignPrediction? {
         val hands = frame.hands
         if (hands.isEmpty()) {
             if (motionHistory.isNotEmpty()) {
@@ -42,7 +50,7 @@ class LandmarkGestureClassifier {
         val primary = hands[0]
         recordMotion(primary, hands.size, frame.timestampMs)
 
-        // 1. Check 2-hand signs first (HELP, MORE)
+        // 1. Check 2-hand signs first (HELP, MORE, FRIEND, WAIT, FINISH)
         if (hands.size >= 2) {
             classifyTwoHandSign(hands[0], hands[1])?.let { return it }
         }
@@ -51,7 +59,17 @@ class LandmarkGestureClassifier {
         val geom = extractHandGeometry(primary)
 
         // 3. Check dynamic 4-10 frame trajectory signs (HELLO, THANK YOU, PLEASE, YES, NO, SORRY)
-        classifyDynamicSign(primary, geom)?.let { return it }
+        return classifyDynamicSign(primary, geom)
+    }
+
+    /**
+     * Classifies static whole-word & fingerspelling handshapes when the hand is not mid-wave.
+     */
+    fun classifyStatic(frame: NormalizedHandFrame): RawSignPrediction? {
+        val hands = frame.hands
+        if (hands.isEmpty()) return null
+        val primary = hands[0]
+        val geom = extractHandGeometry(primary)
 
         // Avoid misfiring static STOP/B on the first couple frames of a wave or sweep gesture
         val isActivelyMovingPalm = isPalmInDynamicMotion() &&
@@ -60,7 +78,6 @@ class LandmarkGestureClassifier {
             return null
         }
 
-        // 4. Check static whole-word & fingerspelling handshapes
         return classifyStaticSign(primary, geom)
     }
 

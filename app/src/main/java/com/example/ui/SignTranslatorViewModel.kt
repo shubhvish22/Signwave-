@@ -75,6 +75,7 @@ data class SignTranslatorUiState(
     val isLifecycleActive: Boolean = true,
     val handsDetectedCount: Int = 0,
     val ephemeralToast: String? = null,
+    val pipelineWarning: String? = null,
     val cameraUnavailable: Boolean = false,
     // Two-way communication: Speak or Type -> Sign Language Transcript
     val isReplySheetOpen: Boolean = false,
@@ -126,8 +127,9 @@ class SignTranslatorViewModel internal constructor(
             HandLandmarkerEngine(
                 context = application,
                 classLabels = dict.getAll().map { it.id },
+                dynamicSignIds = dict.getAll().asSequence().filter { it.isDynamic }.map { it.id }.toSet(),
                 onFrameRecognized = onRecognized,
-                onPipelineError = { /* Gracefully allow camera preview to remain active */ }
+                onPipelineError = { /* handled via setPipelineWarning below once instance constructed */ }
             )
         },
         inboxStore = SignWaveDatabase.getInstance(application).let { db ->
@@ -161,6 +163,15 @@ class SignTranslatorViewModel internal constructor(
 
     init {
         handLandmarkerEngine.startAsync()
+
+        viewModelScope.launch(safeScopeHandler) {
+            handLandmarkerEngine.pipelineError.collect { err ->
+                _uiState.update { current ->
+                    val cleaned = err?.takeIf { s -> s.isNotBlank() }
+                    if (current.pipelineWarning == cleaned) current else current.copy(pipelineWarning = cleaned)
+                }
+            }
+        }
 
         // Derive VoiceOrbState reactively from TTS speaking, mute, and stability lock-in progress
         viewModelScope.launch(safeScopeHandler) {
@@ -591,6 +602,10 @@ class SignTranslatorViewModel internal constructor(
 
     fun setCameraUnavailable(unavailable: Boolean) {
         _uiState.update { it.copy(cameraUnavailable = unavailable) }
+    }
+
+    fun setPipelineWarning(warning: String?) {
+        _uiState.update { it.copy(pipelineWarning = warning?.takeIf { s -> s.isNotBlank() }) }
     }
 
     fun syncActualCameraFacing(actualIsFront: Boolean, fallbackNotice: String? = null) {

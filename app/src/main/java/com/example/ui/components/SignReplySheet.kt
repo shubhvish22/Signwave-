@@ -58,6 +58,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -177,7 +181,9 @@ fun SignReplySheet(
                 if (replyTokens.isNotEmpty()) {
                     IconButton(
                         onClick = onClearTranscript,
-                        modifier = Modifier.testTag("reply_clear_button")
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("reply_clear_button")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.DeleteSweep,
@@ -189,7 +195,9 @@ fun SignReplySheet(
 
                 IconButton(
                     onClick = onClose,
-                    modifier = Modifier.testTag("reply_close_button")
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("reply_close_button")
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
@@ -226,7 +234,7 @@ fun SignReplySheet(
                             .clip(CircleShape)
                             .background(GlassCapsuleFill)
                             .border(1.dp, GlassCapsuleBorder, CircleShape)
-                            .clickable { onSubmitText(phrase) }
+                            .clickable(role = Role.Button) { onSubmitText(phrase) }
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                             .testTag("quick_phrase_${phrase.lowercase().replace(" ", "_")}")
                     )
@@ -404,6 +412,7 @@ fun SignReplySheet(
 
                 // Convert typed text button
                 val canSend = replyInputText.isNotBlank()
+                val sendCd = stringResource(R.string.reply_send_cd)
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -411,18 +420,22 @@ fun SignReplySheet(
                         .clip(CircleShape)
                         .background(if (canSend) AuroraCyan else GlassCapsuleFill)
                         .border(1.dp, if (canSend) AuroraCyan else GlassCapsuleBorder, CircleShape)
-                        .clickable(enabled = canSend) { onSubmitText(replyInputText) }
+                        .clickable(enabled = canSend, role = Role.Button) { onSubmitText(replyInputText) }
                         .testTag("reply_send_button")
+                        .semantics { contentDescription = sendCd }
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.Send,
-                        contentDescription = stringResource(R.string.reply_send_cd),
+                        contentDescription = null,
                         tint = if (canSend) ObsidianBackdrop else GlassTextTertiary,
                         modifier = Modifier.size(20.dp)
                     )
                 }
 
                 // Speak-to-Sign Mic button
+                val micCd = stringResource(
+                    if (isListening) R.string.reply_mic_stop_cd else R.string.reply_mic_start_cd
+                )
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -436,14 +449,13 @@ fun SignReplySheet(
                             }
                         )
                         .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
-                        .clickable { onToggleListening() }
+                        .clickable(role = Role.Button) { onToggleListening() }
                         .testTag("reply_mic_button")
+                        .semantics { contentDescription = micCd }
                 ) {
                     Icon(
                         imageVector = if (isListening) Icons.Rounded.Stop else Icons.Rounded.Mic,
-                        contentDescription = stringResource(
-                            if (isListening) R.string.reply_mic_stop_cd else R.string.reply_mic_start_cd
-                        ),
+                        contentDescription = null,
                         tint = GlassTextPrimary,
                         modifier = Modifier.size(22.dp)
                     )
@@ -584,11 +596,12 @@ private fun FingerspelledWordCard(
         ) {
             itemsIndexed(letters) { idx, letter ->
                 val isCurrentLetter = isHighlighted && activeLetterIndex == idx
+                val letterCd = stringResource(R.string.stage_letter_chip_cd, letter.gloss)
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                     modifier = Modifier
-                        .width(38.dp)
+                        .widthIn(min = 48.dp)
                         .height(48.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(if (isCurrentLetter) AuroraMint.copy(alpha = 0.24f) else GlassCapsuleFill)
@@ -597,8 +610,9 @@ private fun FingerspelledWordCard(
                             color = if (isCurrentLetter) AuroraMint else GlassCapsuleBorder,
                             shape = RoundedCornerShape(10.dp)
                         )
-                        .clickable { onSelectLetter(idx) }
-                        .padding(vertical = 3.dp)
+                        .clickable(role = Role.Button) { onSelectLetter(idx) }
+                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                        .semantics(mergeDescendants = true) { contentDescription = letterCd }
                 ) {
                     AslHandIllustration(
                         signId = letter.id,

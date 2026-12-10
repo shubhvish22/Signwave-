@@ -32,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -41,6 +42,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -179,7 +183,9 @@ fun AslSignStage(
                         }
                     },
                     enabled = canStepPrev,
-                    modifier = Modifier.testTag("stage_prev_button")
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("stage_prev_button")
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
@@ -210,7 +216,9 @@ fun AslSignStage(
                         }
                     },
                     enabled = canStepNext,
-                    modifier = Modifier.testTag("stage_next_button")
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("stage_next_button")
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
@@ -361,11 +369,13 @@ fun AslSignStage(
                                 ) {
                                     itemsIndexed(token.letters) { idx, letter ->
                                         val selected = idx == safeIdx
+                                        val chipCd = stringResource(R.string.stage_letter_chip_cd, letter.gloss)
                                         Text(
                                             text = letter.gloss,
                                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                             color = if (selected) GlassTextPrimary else GlassTextSecondary,
                                             modifier = Modifier
+                                                .minimumInteractiveComponentSize()
                                                 .clip(RoundedCornerShape(8.dp))
                                                 .background(
                                                     if (selected) AuroraMint.copy(alpha = 0.28f) else GlassCapsuleFill
@@ -375,9 +385,10 @@ fun AslSignStage(
                                                     if (selected) AuroraMint else GlassCapsuleBorder,
                                                     RoundedCornerShape(8.dp)
                                                 )
-                                                .clickable { onSelectLetter(currentIdx, idx) }
-                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                                .clickable(role = Role.Button) { onSelectLetter(currentIdx, idx) }
+                                                .padding(horizontal = 10.dp, vertical = 6.dp)
                                                 .testTag("stage_letter_chip_$idx")
+                                                .semantics { contentDescription = chipCd }
                                         )
                                     }
                                 }

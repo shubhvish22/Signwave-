@@ -18,6 +18,9 @@ import com.google.mediapipe.tasks.core.Delegate
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.io.Closeable
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
@@ -30,10 +33,16 @@ interface SignRecognitionEngine : Closeable {
     var isFrontCamera: Boolean
     var isAnalysisPaused: Boolean
     var isLifecyclePaused: Boolean
+    val pipelineError: StateFlow<String?>
+        get() = EMPTY_PIPELINE_ERROR
 
     fun startAsync()
     fun analyzeImageProxy(imageProxy: ImageProxy)
     fun resetMotionState()
+
+    companion object {
+        private val EMPTY_PIPELINE_ERROR: StateFlow<String?> = MutableStateFlow(null)
+    }
 }
 
 /**
@@ -44,6 +53,7 @@ interface SignRecognitionEngine : Closeable {
 class HandLandmarkerEngine(
     private val context: Context,
     private val classLabels: List<String>,
+    private val dynamicSignIds: Set<String> = emptySet(),
     private val onFrameRecognized: (NormalizedHandFrame, RawSignPrediction?) -> Unit,
     private val onPipelineError: (String) -> Unit
 ) : SignRecognitionEngine {
@@ -91,6 +101,8 @@ class HandLandmarkerEngine(
 
     private val isClosed = AtomicBoolean(false)
     private val isInitialized = AtomicBoolean(false)
+    private val _pipelineError = MutableStateFlow<String?>(null)
+    override val pipelineError: StateFlow<String?> = _pipelineError.asStateFlow()
 
     @Volatile
     override var isFrontCamera: Boolean = true
@@ -111,15 +123,30 @@ class HandLandmarkerEngine(
     override fun startAsync() {
         submitOnWorker {
             if (isClosed.get() || isInitialized.get()) return@submitOnWorker
-            runCatching {
-                liteRtClassifier.initializeOnWorkerThread()
-                setupHandLandmarker()
-            }.onFailure { err ->
-                Log.w(TAG, "ML pipeline initialization unavailable on this device", err)
-                onPipelineError(err.message ?: "Hand landmarker unavailable on this device")
-            }
-            isInitialized.set(true)
+            initModelsOnWorkerThread()
         }
+    }
+
+    private fun initModelsOnWorkerThread() {
+        runCatching {
+            val modelVerified = com.example.security.SecurityIntegrityGuard.verifyAssetDigest(
+                context = context,
+                assetName = LiteRtSignClassifier.DEFAULT_MODEL_ASSET,
+                expectedSha256 = LiteRtSignClassifier.BUNDLED_MODEL_SHA256
+            )
+            if (modelVerified) {
+                liteRtClassifier.initializeOnWorkerThread()
+            } else {
+                Log.w(TAG, "LiteRT asset SHA-256 verification mismatch or missing; kinematic fallback active.")
+            }
+            setupHandLandmarker()
+        }.onFailure { err ->
+            Log.w(TAG, "ML pipeline initialization unavailable on this device", err)
+            val msg = err.message ?: "Hand landmarker unavailable on this device"
+            _pipelineError.value = msg
+            onPipelineError(msg)
+        }
+        isInitialized.set(true)
     }
 
     private fun setupHandLandmarker() {
@@ -132,7 +159,7 @@ class HandLandmarkerEngine(
 
         if (prefs?.getBoolean(com.example.SignWaveApplication.KEY_MEDIAPIPE_DISABLED, false) == true) {
             Log.w(TAG, "MediaPipe native detection disabled after prior native abort.")
-            onPipelineError("Hand landmarker disabled after prior native error.")
+            emitPipelineError("Hand landmarker disabled after prior native error.")
             return
         }
 
@@ -142,7 +169,7 @@ class HandLandmarkerEngine(
                 .putBoolean(com.example.SignWaveApplication.KEY_MEDIAPIPE_PENDING, false)
                 .commit()
             Log.w(TAG, "Detected prior native MediaPipe crash; skipping HandLandmarker to prevent crash loop.")
-            onPipelineError("Hand landmarker disabled after native crash.")
+            emitPipelineError("Hand landmarker disabled after native crash.")
             return
         }
 
@@ -152,7 +179,7 @@ class HandLandmarkerEngine(
 
         if (!hasModelAsset) {
             Log.w(TAG, "Bundled asset $HAND_LANDMARKER_ASSET not found; landmark stream inactive.")
-            onPipelineError("Hand landmarker model missing from assets.")
+            emitPipelineError("Hand landmarker model missing from assets.")
             return
         }
 
@@ -176,6 +203,7 @@ class HandLandmarkerEngine(
                 .build()
 
             handLandmarker = HandLandmarker.createFromOptions(context, options)
+            _pipelineError.value = null
             prefs?.edit()
                 ?.putBoolean(com.example.SignWaveApplication.KEY_MEDIAPIPE_PENDING, false)
                 ?.commit()
@@ -186,8 +214,13 @@ class HandLandmarkerEngine(
                 ?.commit()
             Log.e(TAG, "Failed to create HandLandmarker", t)
             handLandmarker = null
-            onPipelineError(t.message ?: "Unable to initialize hand landmarker")
+            emitPipelineError(t.message ?: "Unable to initialize hand landmarker")
         }
+    }
+
+    private fun emitPipelineError(message: String) {
+        _pipelineError.value = message
+        onPipelineError(message)
     }
 
     /**
@@ -201,9 +234,7 @@ class HandLandmarkerEngine(
         try {
             if (isClosed.get() || isAnalysisPaused || isLifecyclePaused) return
             if (!isInitialized.get()) {
-                liteRtClassifier.initializeOnWorkerThread()
-                setupHandLandmarker()
-                isInitialized.set(true)
+                initModelsOnWorkerThread()
             }
             val landmarker = handLandmarker ?: return
 
@@ -435,15 +466,22 @@ class HandLandmarkerEngine(
             )
 
             val prediction = if (normalizedFrame.hands.isNotEmpty()) {
-                val liteRtPrediction = if (liteRtClassifier.isLoaded) {
-                    normalizedFrame.fillFeatureVector126(featureVectorBuffer126)
-                    liteRtClassifier.classify(featureVectorBuffer126)
+                val dynamicOrTwoHand = kinematicClassifier.classifyMotionOrTwoHand(normalizedFrame)
+                if (dynamicOrTwoHand != null) {
+                    dynamicOrTwoHand
                 } else {
-                    null
+                    val rawLiteRt = if (liteRtClassifier.isLoaded) {
+                        normalizedFrame.fillFeatureVector126(featureVectorBuffer126)
+                        liteRtClassifier.classify(featureVectorBuffer126)
+                    } else {
+                        null
+                    }
+                    val staticLiteRt = rawLiteRt?.takeUnless { it.signId in dynamicSignIds }
+                    val staticKinematic = kinematicClassifier.classifyStatic(normalizedFrame)
+                    fuseStaticPredictions(staticLiteRt, staticKinematic)
                 }
-                liteRtPrediction ?: kinematicClassifier.classify(normalizedFrame)
             } else {
-                kinematicClassifier.classify(normalizedFrame)
+                kinematicClassifier.classifyMotionOrTwoHand(normalizedFrame)
             }
 
             onFrameRecognized(normalizedFrame, prediction)
@@ -499,5 +537,21 @@ class HandLandmarkerEngine(
         private const val SEVERE_THERMAL_INTERVAL_MS = 65L
         private const val CRITICAL_THERMAL_INTERVAL_MS = 120L
         private const val THERMAL_POLL_INTERVAL_MS = 2_000L
+
+        internal fun fuseStaticPredictions(
+            liteRt: RawSignPrediction?,
+            kinematic: RawSignPrediction?
+        ): RawSignPrediction? {
+            if (liteRt == null) return kinematic
+            if (kinematic == null) return liteRt
+            if (liteRt.signId == kinematic.signId) {
+                return RawSignPrediction(
+                    signId = liteRt.signId,
+                    confidence = (maxOf(liteRt.confidence, kinematic.confidence) + 0.04f).coerceAtMost(0.99f),
+                    isDynamic = false
+                )
+            }
+            return if (kinematic.confidence >= liteRt.confidence) kinematic else liteRt
+        }
     }
 }

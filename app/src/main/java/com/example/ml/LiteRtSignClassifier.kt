@@ -75,26 +75,15 @@ class LiteRtSignClassifier(
         val model = compiledModel ?: return null
         if (!isLoaded || inputBuffers.isEmpty() || outputBuffers.isEmpty()) return null
         if (features.size != FEATURE_VECTOR_SIZE) return null
+        for (value in features) {
+            if (!value.isFinite()) return null
+        }
 
         return try {
             inputBuffers[0].writeFloat(features)
             model.run(inputBuffers, outputBuffers)
             val scores = outputBuffers[0].readFloat()
-            if (scores.isEmpty() || classLabels.isEmpty()) return null
-
-            var bestIdx = 0
-            var bestScore = scores[0]
-            for (i in 1 until minOf(scores.size, classLabels.size)) {
-                if (scores[i] > bestScore) {
-                    bestScore = scores[i]
-                    bestIdx = i
-                }
-            }
-            RawSignPrediction(
-                signId = classLabels[bestIdx],
-                confidence = bestScore.coerceIn(0f, 1f),
-                isDynamic = false
-            )
+            selectBestPrediction(scores = scores, classLabels = classLabels)
         } catch (t: Throwable) {
             Log.e(TAG, "LiteRT inference error", t)
             null
@@ -114,6 +103,56 @@ class LiteRtSignClassifier(
     companion object {
         private const val TAG = "LiteRtSignClassifier"
         const val DEFAULT_MODEL_ASSET = "sign_classifier.tflite"
+        const val BACKGROUND_CLASS_LABEL = "_background"
         const val FEATURE_VECTOR_SIZE = 126
+        const val MIN_CONFIDENCE = 0.68f
+        const val MIN_MARGIN = 0.14f
+        const val BUNDLED_MODEL_SHA256 =
+            "32ae6388a10ac4ec494b145523036aed017738fc872c8bd3466c3aade0e42e60"
+
+        internal fun selectBestPrediction(
+            scores: FloatArray,
+            classLabels: List<String>,
+            minConfidence: Float = MIN_CONFIDENCE,
+            minMargin: Float = MIN_MARGIN
+        ): RawSignPrediction? {
+            if (scores.isEmpty() || classLabels.isEmpty()) return null
+
+            var bestIdx = -1
+            var bestScore = -Float.MAX_VALUE
+            var secondScore = -Float.MAX_VALUE
+
+            for (i in scores.indices) {
+                val s = scores[i]
+                if (!s.isFinite()) continue
+                if (s > bestScore) {
+                    secondScore = bestScore
+                    bestScore = s
+                    bestIdx = i
+                } else if (s > secondScore) {
+                    secondScore = s
+                }
+            }
+
+            if (bestIdx < 0 || bestIdx >= classLabels.size) {
+                // Reject explicit background class (index >= classLabels.size) or empty logits
+                return null
+            }
+            val label = classLabels[bestIdx]
+            if (label.isBlank() || label == BACKGROUND_CLASS_LABEL) {
+                return null
+            }
+
+            val margin = if (secondScore == -Float.MAX_VALUE) bestScore else (bestScore - secondScore)
+            if (bestScore < minConfidence || margin < minMargin) {
+                return null
+            }
+
+            return RawSignPrediction(
+                signId = label,
+                confidence = bestScore.coerceIn(0f, 1f),
+                isDynamic = false
+            )
+        }
     }
 }

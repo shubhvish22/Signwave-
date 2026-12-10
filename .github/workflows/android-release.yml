@@ -40,21 +40,28 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Run pipeline unit tests
+      - name: Verify bundled offline ML assets
+        run: |
+          test -s app/src/main/assets/sign_classifier.tflite
+          test -s app/src/main/assets/signs_dictionary.json
+
+      - name: Run full unit, stress, security & Compose tests
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest \
-            --tests com.example.SignPipelineUnitTest \
-            --tests com.example.ConsensusFilterTest \
-            --tests com.example.LandmarkNormalizerTest \
-            --tests com.example.TranslatorViewModelTest \
-            --tests com.example.SignDictionaryRepositoryTest \
-            --tests com.example.SignLanguageTranslatorTest \
-            --tests com.example.TtsControllerTest \
-            --no-daemon
+          ./gradlew :app:testDebugUnitTest --no-daemon
 
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --no-daemon
+
+      - name: Build Signed Release APK (when keystore secret configured)
+        if: ${{ env.STORE_PASSWORD != '' && env.KEY_PASSWORD != '' && env.KEYSTORE_BASE64 != '' }}
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
+          ./gradlew :app:assembleRelease --no-daemon
 
       - name: Prepare APK artifact
         run: cp app/build/outputs/apk/debug/app-debug.apk SignWave-debug.apk

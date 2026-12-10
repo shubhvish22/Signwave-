@@ -116,4 +116,9 @@
     <string name="recovery_subtitle">You can restart right away or copy the error report below.</string>
     <string name="recovery_copy">Copy Error</string>
     <string name="recovery_restart">Restart SignWave</string>
+
+    <!-- Pipeline Health & Accessibility -->
+    <string name="pipeline_warning_ml_unavailable">Hand tracking model unavailable — To Sign and Inbox still work</string>
+    <string name="pipeline_warning_dismiss_cd">Dismiss status notice</string>
+    <string name="stage_letter_chip_cd">Fingerspell letter %1$s</string>
 </resources>

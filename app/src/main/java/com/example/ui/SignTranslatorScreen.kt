@@ -266,6 +266,7 @@ fun SignTranslatorScreen(
         },
         onStartRecord = viewModel::startRecording,
         onStopRecord = viewModel::stopRecording,
+        onDismissPipelineWarning = { viewModel.setPipelineWarning(null) },
         onOpenInbox = viewModel::openInbox,
         onCloseInbox = viewModel::closeInbox,
         onLoadMoreInboxMessages = viewModel::loadMoreInboxMessages,
@@ -345,6 +346,7 @@ fun SignTranslatorContent(
     onCycleFlashMode: () -> Unit = {},
     onStartRecord: () -> Unit = {},
     onStopRecord: () -> Unit = {},
+    onDismissPipelineWarning: () -> Unit = {},
     onOpenInbox: () -> Unit = {},
     onCloseInbox: () -> Unit = {},
     onLoadMoreInboxMessages: () -> Unit = {},
@@ -480,6 +482,9 @@ fun SignTranslatorContent(
                 candidateGloss = uiState.candidateSign?.gloss,
                 lockInProgress = uiState.lockInProgress,
                 handsDetectedCount = uiState.handsDetectedCount,
+                cameraUnavailable = uiState.cameraUnavailable,
+                pipelineWarning = uiState.pipelineWarning,
+                onDismissPipelineWarning = onDismissPipelineWarning,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
@@ -591,7 +596,7 @@ fun SignTranslatorContent(
             )
         }
 
-        // Layer 4: Two-Way Upper ASL Stage + Speak/Type -> Sign Language Transcript Sheet
+        // Layer 4: Adaptive Two-Way Upper/Side ASL Stage + Speak/Type -> Sign Language Transcript Sheet
         if (uiState.isReplySheetOpen) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -599,46 +604,89 @@ fun SignTranslatorContent(
                     .statusBarsPadding()
                     .imePadding()
             ) {
-                val maxReplySheetHeight = (maxHeight * 0.56f).coerceAtLeast(220.dp)
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    AslSignStage(
-                        replyTokens = uiState.replyTokens,
-                        activePlaybackStep = uiState.activePlaybackStep,
-                        activePlaybackLetter = uiState.activePlaybackLetter,
-                        isPlayingSequence = uiState.isPlayingReplySequence,
-                        onSelectStep = onSelectReplyStep,
-                        onSelectLetter = onSelectReplyLetter,
+                val isWideLandscape = maxWidth >= 640.dp && maxHeight < 560.dp
+                if (isWideLandscape) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .widthIn(max = 620.dp)
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
-                    )
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                    ) {
+                        AslSignStage(
+                            replyTokens = uiState.replyTokens,
+                            activePlaybackStep = uiState.activePlaybackStep,
+                            activePlaybackLetter = uiState.activePlaybackLetter,
+                            isPlayingSequence = uiState.isPlayingReplySequence,
+                            onSelectStep = onSelectReplyStep,
+                            onSelectLetter = onSelectReplyLetter,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                        )
+                        SignReplySheet(
+                            visible = true,
+                            replyInputText = uiState.replyInputText,
+                            replySourceText = uiState.replySourceText,
+                            replyGlossSummary = uiState.replyGlossSummary,
+                            replyTokens = uiState.replyTokens,
+                            isListening = uiState.isListeningForReply,
+                            speechPartialText = uiState.speechPartialText,
+                            activePlaybackStep = uiState.activePlaybackStep,
+                            activePlaybackLetter = uiState.activePlaybackLetter,
+                            isPlayingSequence = uiState.isPlayingReplySequence,
+                            onInputChange = onReplyInputChange,
+                            onSubmitText = onSubmitReplyText,
+                            onToggleListening = onToggleReplyListening,
+                            onTogglePlayback = onToggleReplyPlayback,
+                            onSelectStep = onSelectReplyStep,
+                            onSelectLetter = onSelectReplyLetter,
+                            onClearTranscript = onClearReplyTranscript,
+                            onClose = onCloseReplySheet,
+                            modifier = Modifier.weight(1.1f)
+                        )
+                    }
+                } else {
+                    val maxReplySheetHeight = (maxHeight * 0.56f).coerceAtLeast(220.dp)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        AslSignStage(
+                            replyTokens = uiState.replyTokens,
+                            activePlaybackStep = uiState.activePlaybackStep,
+                            activePlaybackLetter = uiState.activePlaybackLetter,
+                            isPlayingSequence = uiState.isPlayingReplySequence,
+                            onSelectStep = onSelectReplyStep,
+                            onSelectLetter = onSelectReplyLetter,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .widthIn(max = 620.dp)
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                        )
 
-                    SignReplySheet(
-                        visible = true,
-                        replyInputText = uiState.replyInputText,
-                        replySourceText = uiState.replySourceText,
-                        replyGlossSummary = uiState.replyGlossSummary,
-                        replyTokens = uiState.replyTokens,
-                        isListening = uiState.isListeningForReply,
-                        speechPartialText = uiState.speechPartialText,
-                        activePlaybackStep = uiState.activePlaybackStep,
-                        activePlaybackLetter = uiState.activePlaybackLetter,
-                        isPlayingSequence = uiState.isPlayingReplySequence,
-                        onInputChange = onReplyInputChange,
-                        onSubmitText = onSubmitReplyText,
-                        onToggleListening = onToggleReplyListening,
-                        onTogglePlayback = onToggleReplyPlayback,
-                        onSelectStep = onSelectReplyStep,
-                        onSelectLetter = onSelectReplyLetter,
-                        onClearTranscript = onClearReplyTranscript,
-                        onClose = onCloseReplySheet,
-                        modifier = Modifier.heightIn(max = maxReplySheetHeight)
-                    )
+                        SignReplySheet(
+                            visible = true,
+                            replyInputText = uiState.replyInputText,
+                            replySourceText = uiState.replySourceText,
+                            replyGlossSummary = uiState.replyGlossSummary,
+                            replyTokens = uiState.replyTokens,
+                            isListening = uiState.isListeningForReply,
+                            speechPartialText = uiState.speechPartialText,
+                            activePlaybackStep = uiState.activePlaybackStep,
+                            activePlaybackLetter = uiState.activePlaybackLetter,
+                            isPlayingSequence = uiState.isPlayingReplySequence,
+                            onInputChange = onReplyInputChange,
+                            onSubmitText = onSubmitReplyText,
+                            onToggleListening = onToggleReplyListening,
+                            onTogglePlayback = onToggleReplyPlayback,
+                            onSelectStep = onSelectReplyStep,
+                            onSelectLetter = onSelectReplyLetter,
+                            onClearTranscript = onClearReplyTranscript,
+                            onClose = onCloseReplySheet,
+                            modifier = Modifier.heightIn(max = maxReplySheetHeight)
+                        )
+                    }
                 }
             }
         }
@@ -656,6 +704,9 @@ private fun TopHudLayer(
     candidateGloss: String?,
     lockInProgress: Float,
     handsDetectedCount: Int,
+    cameraUnavailable: Boolean,
+    pipelineWarning: String?,
+    onDismissPipelineWarning: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -663,6 +714,37 @@ private fun TopHudLayer(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = modifier
     ) {
+        val statusMessage = when {
+            cameraUnavailable -> stringResource(R.string.camera_unavailable_hint)
+            !pipelineWarning.isNullOrBlank() -> stringResource(R.string.pipeline_warning_ml_unavailable)
+            else -> null
+        }
+        AnimatedVisibility(
+            visible = statusMessage != null,
+            enter = fadeIn(animationSpec = tween(durationMillis = 150)),
+            exit = fadeOut(animationSpec = tween(durationMillis = 150))
+        ) {
+            if (statusMessage != null) {
+                val dismissCd = stringResource(R.string.pipeline_warning_dismiss_cd)
+                Text(
+                    text = statusMessage,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = GlassTextPrimary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .widthIn(max = 320.dp)
+                        .clip(CircleShape)
+                        .background(GlassBubbleBackdrop)
+                        .background(GlassCapsuleFill)
+                        .border(1.dp, Color(0x99F59E0B), CircleShape)
+                        .clickable(enabled = !cameraUnavailable, onClick = onDismissPipelineWarning)
+                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                        .testTag("pipeline_status_pill")
+                        .semantics { contentDescription = "$statusMessage. $dismissCd" }
+                )
+            }
+        }
+
         AnimatedVisibility(
             visible = isRecording,
             enter = fadeIn(animationSpec = tween(durationMillis = 150)),

@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -112,17 +113,19 @@ fun InboxSheet(
         exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 2 }),
         modifier = modifier
     ) {
-        Box(
+        BoxWithConstraints(
             contentAlignment = Alignment.BottomCenter,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("inbox_sheet")
         ) {
+            val adaptiveMaxHeight = (maxHeight * 0.86f).coerceIn(220.dp, 560.dp)
+            val adaptiveMinHeight = minOf(260.dp, adaptiveMaxHeight)
             Column(
                 modifier = Modifier
                     .widthIn(max = 600.dp)
                     .fillMaxWidth()
-                    .heightIn(min = 260.dp, max = 560.dp)
+                    .heightIn(min = adaptiveMinHeight, max = adaptiveMaxHeight)
                     .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                     .background(Color(0xF50B1120))
                     .border(
