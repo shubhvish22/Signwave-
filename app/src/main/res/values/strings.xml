@@ -90,6 +90,16 @@
     <string name="stage_prev_cd">Previous sign</string>
     <string name="stage_next_cd">Next sign</string>
 
+    <!-- Developer / Creator Credit -->
+    <string name="creator_app_title_version">Sign Language Translator (v%1$s)</string>
+    <string name="creator_credit_line">Created by Shubh Vishwakarma</string>
+    <string name="creator_credit_subtitle">Built for real-time sign language translation with voice, text, and meaning cards.</string>
+    <string name="creator_footer_compact">Sign Language Translator (v%1$s) • Created by Shubh Vishwakarma</string>
+    <string name="creator_github_chip">GitHub</string>
+    <string name="creator_github_cd">Open GitHub link</string>
+    <string name="creator_github_unavailable">No browser found to open link</string>
+    <string name="creator_github_url" translatable="false"></string>
+
     <!-- Crash Recovery Diagnostics -->
     <string name="recovery_title">SignWave recovered from an error</string>
     <string name="recovery_subtitle">You can restart right away or copy the error report below.</string>

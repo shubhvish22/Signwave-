@@ -94,6 +94,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.BuildConfig
 import com.example.R
 import com.example.ui.components.AiVoiceOrb
 import com.example.ui.components.AslSignStage
@@ -558,6 +559,14 @@ fun SignTranslatorContent(
                     color = GlassTextSecondary.copy(alpha = 0.72f),
                     textAlign = TextAlign.Center,
                     modifier = Modifier.testTag("swipe_navigation_hint")
+                )
+
+                Text(
+                    text = stringResource(R.string.creator_footer_compact, BuildConfig.VERSION_NAME),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = GlassTextSecondary.copy(alpha = 0.56f),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.testTag("creator_footer_compact")
                 )
             }
         }

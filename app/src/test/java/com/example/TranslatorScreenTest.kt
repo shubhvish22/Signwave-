@@ -13,6 +13,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -29,6 +30,7 @@ import com.example.ui.SignTranslatorContent
 import com.example.ui.SignTranslatorUiState
 import com.example.ui.VoiceOrbState
 import com.example.ui.components.BlurRadiusDpKey
+import com.example.ui.components.CreatorCreditSection
 import com.example.ui.copyToClipboard
 import com.example.ui.theme.SignVoiceTheme
 import org.junit.Assert.assertEquals
@@ -383,6 +385,49 @@ class TranslatorScreenTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("stage_fingerspell_label").assertIsDisplayed()
         composeTestRule.onNodeWithTag("stage_letter_chip_10").assertIsDisplayed()
+    }
+
+    @Test
+    fun creatorCreditSectionDisplaysBelowInboxAndSupportsOptionalGithubLink() {
+        var openedUrl: String? = null
+
+        composeTestRule.setContent {
+            SignVoiceTheme {
+                Box(modifier = Modifier.width(360.dp).height(760.dp)) {
+                    SignTranslatorContent(
+                        uiState = SignTranslatorUiState(isInboxOpen = true),
+                        hasCameraPermission = true,
+                        enableLiveCamera = false
+                    )
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("inbox_sheet").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("creator_credit_section").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("creator_app_version_text")
+            .assertTextContains("Sign Language Translator (v", substring = true)
+        composeTestRule.onNodeWithTag("creator_name_text")
+            .assertTextContains("Created by Shubh Vishwakarma")
+        composeTestRule.onNodeWithTag("creator_subtitle_text")
+            .assertTextContains("Built for real-time sign language translation", substring = true)
+        composeTestRule.onNodeWithTag("creator_github_chip").assertDoesNotExist()
+
+        // Verify optional configured GitHub URL renders chip and opens safely on tap
+        composeTestRule.setContent {
+            SignVoiceTheme {
+                CreatorCreditSection(
+                    versionName = "1.0",
+                    githubUrl = "https://github.com/example/signwave",
+                    onOpenUrl = { openedUrl = it }
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("creator_github_chip").assertIsDisplayed().performClick()
+        assertEquals("https://github.com/example/signwave", openedUrl)
     }
 
     @Test

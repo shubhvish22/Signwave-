@@ -189,48 +189,49 @@ fun InboxSheet(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                if (messages.isEmpty()) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(GlassBubbleBackdrop)
-                            .border(1.dp, GlassCapsuleBorder, RoundedCornerShape(22.dp))
-                            .padding(24.dp)
-                            .testTag("inbox_empty_state")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Forum,
-                            contentDescription = null,
-                            tint = AuroraCyan.copy(alpha = 0.72f),
-                            modifier = Modifier.size(34.dp)
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = stringResource(R.string.inbox_empty_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = GlassTextPrimary,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = stringResource(R.string.inbox_empty_hint),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = GlassTextSecondary,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                } else {
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(bottom = 8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                    ) {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                ) {
+                    if (messages.isEmpty()) {
+                        item(key = "inbox_empty_state_item") {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(22.dp))
+                                    .background(GlassBubbleBackdrop)
+                                    .border(1.dp, GlassCapsuleBorder, RoundedCornerShape(22.dp))
+                                    .padding(24.dp)
+                                    .testTag("inbox_empty_state")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Forum,
+                                    contentDescription = null,
+                                    tint = AuroraCyan.copy(alpha = 0.72f),
+                                    modifier = Modifier.size(34.dp)
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Text(
+                                    text = stringResource(R.string.inbox_empty_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = GlassTextPrimary,
+                                    textAlign = TextAlign.Center
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = stringResource(R.string.inbox_empty_hint),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = GlassTextSecondary,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    } else {
                         items(
                             items = messages,
                             key = { it.id }
@@ -242,6 +243,11 @@ fun InboxSheet(
                                 onDelete = { onDeleteMessage(item.id) }
                             )
                         }
+                    }
+
+                    item(key = "creator_credit_footer") {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        CreatorCreditSection()
                     }
                 }
             }
