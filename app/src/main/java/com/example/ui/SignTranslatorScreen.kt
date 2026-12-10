@@ -15,6 +15,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.ImageProxy
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -34,6 +44,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -87,6 +98,7 @@ import com.example.ui.components.SignReplySheet
 import com.example.ui.components.TranslationMessageBubble
 import com.example.ui.theme.AuroraCyan
 import com.example.ui.theme.AuroraIndigo
+import com.example.ui.theme.AuroraMint
 import com.example.ui.theme.GlassBubbleBackdrop
 import com.example.ui.theme.GlassCapsuleBorder
 import com.example.ui.theme.GlassCapsuleFill
@@ -345,8 +357,9 @@ fun SignTranslatorContent(
 
         // Layer 1 (Top Center): Floating Sign + Meaning Capsule Popup + Instant Hand-Tracking Pill
         if (!uiState.isReplySheetOpen) {
-            Box(
-                contentAlignment = Alignment.TopCenter,
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
@@ -355,38 +368,16 @@ fun SignTranslatorContent(
                 SignMeaningCapsule(activeSign = uiState.activeSign)
 
                 AnimatedVisibility(
-                    visible = uiState.activeSign == null &&
-                        (uiState.candidateSign != null || uiState.handsDetectedCount > 0),
-                    enter = fadeIn(),
-                    exit = fadeOut()
+                    visible = uiState.candidateSign != null ||
+                        (uiState.activeSign == null && uiState.handsDetectedCount > 0),
+                    enter = fadeIn(animationSpec = tween(durationMillis = 120)),
+                    exit = fadeOut(animationSpec = tween(durationMillis = 150))
                 ) {
-                    val trackingLabel = uiState.candidateSign?.let {
-                        stringResource(R.string.live_locking_sign, it.gloss)
-                    } ?: stringResource(R.string.live_tracking_hand)
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(GlassBubbleBackdrop)
-                            .background(GlassCapsuleFill)
-                            .border(1.dp, GlassCapsuleBorder, CircleShape)
-                            .padding(horizontal = 14.dp, vertical = 7.dp)
-                            .testTag("hand_tracking_indicator")
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(AuroraCyan)
-                        )
-                        Text(
-                            text = trackingLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = GlassTextPrimary
-                        )
-                    }
+                    HandTrackingHudPill(
+                        candidateGloss = uiState.candidateSign?.gloss,
+                        lockInProgress = uiState.lockInProgress,
+                        handsDetectedCount = uiState.handsDetectedCount
+                    )
                 }
             }
         }
@@ -711,6 +702,93 @@ private fun CameraPermissionOverlay(
                         }
                     ),
                     style = MaterialTheme.typography.labelLarge
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HandTrackingHudPill(
+    candidateGloss: String?,
+    lockInProgress: Float,
+    handsDetectedCount: Int,
+    modifier: Modifier = Modifier
+) {
+    val trackingLabel = when {
+        candidateGloss != null -> stringResource(R.string.live_locking_sign, candidateGloss)
+        handsDetectedCount >= 2 -> stringResource(R.string.live_tracking_two_hands)
+        else -> stringResource(R.string.live_tracking_hand)
+    }
+
+    val pulseTransition = rememberInfiniteTransition(label = "hud_tracking_pulse")
+    val dotScale by pulseTransition.animateFloat(
+        initialValue = 0.85f,
+        targetValue = 1.25f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "hud_dot_scale"
+    )
+    val dotColor by animateColorAsState(
+        targetValue = if (candidateGloss != null) AuroraMint else AuroraCyan,
+        animationSpec = tween(durationMillis = 160),
+        label = "hud_dot_color"
+    )
+    val animatedProgress by animateFloatAsState(
+        targetValue = lockInProgress.coerceIn(0f, 1f),
+        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        label = "hud_lock_progress"
+    )
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(GlassBubbleBackdrop)
+            .background(GlassCapsuleFill)
+            .border(1.dp, GlassCapsuleBorder, RoundedCornerShape(20.dp))
+            .padding(horizontal = 14.dp, vertical = 7.dp)
+            .testTag("hand_tracking_indicator")
+            .semantics(mergeDescendants = true) {
+                contentDescription = trackingLabel
+            }
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size((8 * dotScale).dp)
+                    .clip(CircleShape)
+                    .background(dotColor)
+            )
+            Text(
+                text = trackingLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = GlassTextPrimary
+            )
+        }
+
+        if (candidateGloss != null && animatedProgress > 0.02f) {
+            Box(
+                modifier = Modifier
+                    .width(128.dp)
+                    .height(3.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.16f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(fraction = animatedProgress.coerceIn(0.10f, 1f))
+                        .height(3.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.horizontalGradient(listOf(AuroraCyan, AuroraMint))
+                        )
                 )
             }
         }
