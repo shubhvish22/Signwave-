@@ -255,4 +255,50 @@ class TranslatorViewModelTest {
             verify { mockEngine.isAnalysisPaused = false }
         }
     }
+
+    @Test
+    fun initializesHandLandmarkerAtStartupAndTracksTwoHandsAndCandidateProgress() = runTest(testDispatcher) {
+        runWithViewModel(clockProvider = { testScheduler.currentTime }) { viewModel ->
+            verify(exactly = 1) { mockEngine.startAsync() }
+
+            val twoHandFrame = NormalizedHandFrame(
+                hands = listOf(
+                    dummyHandFrame(100L).hands.first(),
+                    dummyHandFrame(100L).hands.first()
+                ),
+                timestampMs = 100L,
+                isFrontCamera = true
+            )
+
+            // Two hands detected before a gesture locks in
+            viewModel.handleRecognizedFrame(twoHandFrame, null)
+            runCurrent()
+            assertEquals(2, viewModel.uiState.value.handsDetectedCount)
+            assertNull(viewModel.uiState.value.candidateSign)
+            assertEquals(0f, viewModel.uiState.value.lockInProgress, 1e-4f)
+
+            // Candidate HELP sign starts locking in across frames
+            viewModel.handleRecognizedFrame(
+                twoHandFrame.copy(timestampMs = 140L),
+                RawSignPrediction(signId = "sign_help", confidence = 0.91f, isDynamic = false)
+            )
+            runCurrent()
+            assertEquals(2, viewModel.uiState.value.handsDetectedCount)
+            assertEquals("HELP", viewModel.uiState.value.candidateSign?.gloss)
+            assertTrue(viewModel.uiState.value.lockInProgress > 0f)
+
+            // Hands leave frame -> tracking state clears cleanly
+            val emptyFrame = NormalizedHandFrame(
+                hands = emptyList(),
+                timestampMs = 200L,
+                isFrontCamera = true
+            )
+            viewModel.handleRecognizedFrame(emptyFrame, null)
+            viewModel.handleRecognizedFrame(emptyFrame.copy(timestampMs = 240L), null)
+            runCurrent()
+            assertEquals(0, viewModel.uiState.value.handsDetectedCount)
+            assertNull(viewModel.uiState.value.candidateSign)
+            assertEquals(0f, viewModel.uiState.value.lockInProgress, 1e-4f)
+        }
+    }
 }
