@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
@@ -35,11 +34,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -49,7 +48,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.theme.AuroraCyan
@@ -62,7 +60,6 @@ import com.example.ui.theme.GlassBubbleFill
 import com.example.ui.theme.GlassTextPrimary
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /**
  * Layer 2 (Bottom Stack, Above Voice Orb): Auto-sizing compact translation message box.
@@ -107,15 +104,17 @@ fun TranslationMessageBubble(
         exit = fadeOut() + scaleOut(targetScale = 0.88f),
         modifier = modifier
     ) {
-        val swipeAlpha = (1f - (abs(dragOffsetX.value) / (dismissThresholdPx * 1.9f))).coerceIn(0.25f, 1f)
         val interactionSource = remember { MutableInteractionSource() }
 
         Box(
             modifier = Modifier
                 .wrapContentSize()
                 .widthIn(min = 64.dp, max = 300.dp)
-                .offset { IntOffset(dragOffsetX.value.roundToInt(), 0) }
-                .alpha(swipeAlpha)
+                .graphicsLayer {
+                    val dx = dragOffsetX.value
+                    translationX = dx
+                    alpha = (1f - (abs(dx) / (dismissThresholdPx * 1.9f))).coerceIn(0.25f, 1f)
+                }
                 .shadow(
                     elevation = 12.dp,
                     shape = bubbleShape,

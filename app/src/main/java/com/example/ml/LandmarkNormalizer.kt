@@ -39,16 +39,31 @@ data class NormalizedHandFrame(
     val isFrontCamera: Boolean
 ) {
     /**
-     * Flattens up to 2 hands into a 126-float vector (2 * 21 * 3) for LiteRT sequence/static models.
+     * Fills a pre-allocated 126-float buffer (2 * 21 * 3) in-place with zero heap allocations.
      */
-    fun toFeatureVector126(): FloatArray {
-        val out = FloatArray(NormalizedHand.LANDMARK_COUNT * 3 * 2)
-        hands.take(2).forEachIndexed { handIdx, hand ->
-            val vec = hand.toFeatureVector63()
-            vec.copyInto(out, destinationOffset = handIdx * 63)
+    fun fillFeatureVector126(out: FloatArray): FloatArray {
+        out.fill(0f)
+        val handLimit = minOf(2, hands.size)
+        for (handIdx in 0 until handLimit) {
+            val landmarks = hands[handIdx].landmarks
+            val lmLimit = minOf(NormalizedHand.LANDMARK_COUNT, landmarks.size)
+            val baseOffset = handIdx * 63
+            for (i in 0 until lmLimit) {
+                val pt = landmarks[i]
+                val idx = baseOffset + i * 3
+                out[idx] = pt.x
+                out[idx + 1] = pt.y
+                out[idx + 2] = pt.z
+            }
         }
         return out
     }
+
+    /**
+     * Flattens up to 2 hands into a 126-float vector (2 * 21 * 3) for LiteRT sequence/static models.
+     */
+    fun toFeatureVector126(): FloatArray =
+        fillFeatureVector126(FloatArray(NormalizedHand.LANDMARK_COUNT * 3 * 2))
 }
 
 /**
@@ -59,6 +74,7 @@ data class NormalizedHandFrame(
 object LandmarkNormalizer {
 
     private const val MIN_PALM_SCALE = 1e-3f
+    private val PALM_INDICES = intArrayOf(0, 1, 5, 9, 13, 17)
 
     fun normalizeHand(
         rawLandmarks: List<HandPoint3D>,
@@ -67,52 +83,52 @@ object LandmarkNormalizer {
     ): NormalizedHand? {
         if (rawLandmarks.size < NormalizedHand.LANDMARK_COUNT) return null
 
-        val mirrored = rawLandmarks.map { pt ->
-            HandPoint3D(
-                x = if (isFrontCamera) 1f - pt.x else pt.x,
-                y = pt.y,
-                z = pt.z
-            )
-        }
+        val rawWrist = rawLandmarks[0]
+        val wristX = if (isFrontCamera) 1f - rawWrist.x else rawWrist.x
+        val wristY = rawWrist.y
+        val wristZ = rawWrist.z
 
-        val wrist = mirrored[0]
-        val middleMcp = mirrored[9]
-
-        // Primary palm reference: wrist -> middle MCP distance
-        val wristToMiddleMcp = sqrt(
-            (middleMcp.x - wrist.x) * (middleMcp.x - wrist.x) +
-                (middleMcp.y - wrist.y) * (middleMcp.y - wrist.y) +
-                (middleMcp.z - wrist.z) * (middleMcp.z - wrist.z)
-        )
+        val rawMiddle = rawLandmarks[9]
+        val middleX = if (isFrontCamera) 1f - rawMiddle.x else rawMiddle.x
+        val dxMid = middleX - wristX
+        val dyMid = rawMiddle.y - wristY
+        val dzMid = rawMiddle.z - wristZ
+        val wristToMiddleMcp = sqrt(dxMid * dxMid + dyMid * dyMid + dzMid * dzMid)
 
         // Secondary palm bounding box diagonal across palm anchors (0, 1, 5, 9, 13, 17)
-        val palmIndices = intArrayOf(0, 1, 5, 9, 13, 17)
         var minX = Float.MAX_VALUE
         var maxX = -Float.MAX_VALUE
         var minY = Float.MAX_VALUE
         var maxY = -Float.MAX_VALUE
-        for (idx in palmIndices) {
-            val p = mirrored[idx]
-            if (p.x < minX) minX = p.x
-            if (p.x > maxX) maxX = p.x
+        for (idx in PALM_INDICES) {
+            val p = rawLandmarks[idx]
+            val px = if (isFrontCamera) 1f - p.x else p.x
+            if (px < minX) minX = px
+            if (px > maxX) maxX = px
             if (p.y < minY) minY = p.y
             if (p.y > maxY) maxY = p.y
         }
         val palmDiag = hypot(maxX - minX, maxY - minY)
         val palmScale = max(max(wristToMiddleMcp, palmDiag * 0.72f), MIN_PALM_SCALE)
+        val invScale = 1f / palmScale
 
-        val normalized = mirrored.map { pt ->
-            HandPoint3D(
-                x = (pt.x - wrist.x) / palmScale,
-                y = (pt.y - wrist.y) / palmScale,
-                z = (pt.z - wrist.z) / palmScale
+        val normalized = ArrayList<HandPoint3D>(NormalizedHand.LANDMARK_COUNT)
+        for (i in 0 until NormalizedHand.LANDMARK_COUNT) {
+            val pt = rawLandmarks[i]
+            val mx = if (isFrontCamera) 1f - pt.x else pt.x
+            normalized.add(
+                HandPoint3D(
+                    x = (mx - wristX) * invScale,
+                    y = (pt.y - wristY) * invScale,
+                    z = (pt.z - wristZ) * invScale
+                )
             )
         }
 
         return NormalizedHand(
             landmarks = normalized,
-            wristAnchorX = wrist.x,
-            wristAnchorY = wrist.y,
+            wristAnchorX = wristX,
+            wristAnchorY = wristY,
             palmScale = palmScale,
             handedness = handedness
         )
@@ -124,9 +140,20 @@ object LandmarkNormalizer {
         isFrontCamera: Boolean,
         timestampMs: Long
     ): NormalizedHandFrame {
-        val hands = rawHands.mapIndexedNotNull { idx, raw ->
-            val label = handednessLabels.getOrElse(idx) { "Unknown" }
-            normalizeHand(raw, isFrontCamera, label)
+        if (rawHands.isEmpty()) {
+            return NormalizedHandFrame(
+                hands = emptyList(),
+                timestampMs = timestampMs,
+                isFrontCamera = isFrontCamera
+            )
+        }
+        val hands = ArrayList<NormalizedHand>(rawHands.size)
+        for (idx in rawHands.indices) {
+            val label = if (idx < handednessLabels.size) handednessLabels[idx] else "Unknown"
+            val hand = normalizeHand(rawHands[idx], isFrontCamera, label)
+            if (hand != null) {
+                hands.add(hand)
+            }
         }
         return NormalizedHandFrame(
             hands = hands,

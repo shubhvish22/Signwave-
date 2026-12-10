@@ -89,12 +89,20 @@ class TemporalStabilityFilter(
             }
             dynamicBuffer.addLast(prediction)
 
-            val matching = dynamicBuffer.filter { it.signId == prediction.signId }
+            var matchingCount = 0
+            var confidenceSum = 0f
+            for (i in 0 until dynamicBuffer.size) {
+                val item = dynamicBuffer[i]
+                if (item.signId == prediction.signId) {
+                    matchingCount++
+                    confidenceSum += item.confidence
+                }
+            }
             val requiredCount = (dynamicWindowFrames * dynamicConsensusRatio).toInt().coerceAtLeast(1)
-            val progress = (matching.size.toFloat() / requiredCount.toFloat()).coerceIn(0f, 1f)
+            val progress = (matchingCount.toFloat() / requiredCount.toFloat()).coerceIn(0f, 1f)
 
-            if (dynamicBuffer.size >= requiredCount && matching.size >= requiredCount) {
-                val avgConfidence = matching.map { it.confidence }.average().toFloat()
+            if (dynamicBuffer.size >= requiredCount && matchingCount >= requiredCount) {
+                val avgConfidence = (confidenceSum / matchingCount.toFloat()).coerceIn(0f, 1f)
                 lastCommittedSignId = prediction.signId
                 lastCommittedTimestampMs = timestampMs
                 dynamicBuffer.clear()

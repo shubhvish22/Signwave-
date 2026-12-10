@@ -187,10 +187,10 @@ class LandmarkGestureClassifier {
     }
 
     private fun classifyDynamicSign(hand: NormalizedHand, geom: HandGeometry): RawSignPrediction? {
-        if (motionHistory.size < DYNAMIC_MIN_FRAMES) return null
-        val samples = motionHistory.toList()
-        val first = samples.first()
-        val last = samples.last()
+        val sampleCount = motionHistory.size
+        if (sampleCount < DYNAMIC_MIN_FRAMES) return null
+        val first = motionHistory.first()
+        val last = motionHistory.last()
 
         var minX = Float.MAX_VALUE
         var maxX = -Float.MAX_VALUE
@@ -199,15 +199,15 @@ class LandmarkGestureClassifier {
         var xDirectionChanges = 0
         var prevDx = 0f
 
-        for (i in samples.indices) {
-            val s = samples[i]
+        for (i in 0 until sampleCount) {
+            val s = motionHistory[i]
             if (s.wristX < minX) minX = s.wristX
             if (s.wristX > maxX) maxX = s.wristX
             if (s.wristY < minY) minY = s.wristY
             if (s.wristY > maxY) maxY = s.wristY
 
             if (i > 0) {
-                val dx = s.wristX - samples[i - 1].wristX
+                val dx = s.wristX - motionHistory[i - 1].wristX
                 if (abs(dx) > 0.006f) {
                     if (prevDx != 0f && (dx * prevDx < 0f)) {
                         xDirectionChanges++

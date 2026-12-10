@@ -3,6 +3,9 @@ package com.example.ml
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import android.os.Build
+import android.os.PowerManager
+import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import androidx.camera.core.ImageProxy
@@ -24,6 +27,7 @@ interface SignRecognitionEngine : Closeable {
     val safeAnalysisExecutor: Executor
     var isFrontCamera: Boolean
     var isAnalysisPaused: Boolean
+    var isLifecyclePaused: Boolean
 
     fun startAsync()
     fun analyzeImageProxy(imageProxy: ImageProxy)
@@ -32,9 +36,8 @@ interface SignRecognitionEngine : Closeable {
 
 /**
  * Synchronous single-worker MediaPipe Hand Landmarker running in IMAGE mode on a dedicated
- * single-thread ExecutorService. Running synchronously on [mlExecutor] ensures native MPImage
- * and Bitmap memory are immediately released after each frame with zero cross-thread live-stream
- * timestamp mismatches or native buffer queue buildup.
+ * single-thread ExecutorService. Reuses pre-allocated feature buffers and rotation Matrix,
+ * adapts frame cadence under thermal/power-saver pressure, and releases native memory deterministically.
  */
 class HandLandmarkerEngine(
     private val context: Context,
@@ -44,8 +47,10 @@ class HandLandmarkerEngine(
 ) : SignRecognitionEngine {
 
     val mlExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "SignWave-ML-Worker").apply {
-            priority = Thread.NORM_PRIORITY
+        Thread({
+            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_MORE_FAVORABLE) }
+            runnable.run()
+        }, "SignWave-ML-Worker").apply {
             uncaughtExceptionHandler = Thread.UncaughtExceptionHandler { _, throwable ->
                 Log.e(TAG, "Recovered ML worker thread error", throwable)
             }
@@ -69,6 +74,14 @@ class HandLandmarkerEngine(
 
     private val liteRtClassifier = LiteRtSignClassifier(context, classLabels)
     private val kinematicClassifier = LandmarkGestureClassifier()
+    private val powerManager: PowerManager? =
+        runCatching { context.getSystemService(Context.POWER_SERVICE) as? PowerManager }.getOrNull()
+
+    // Pre-allocated worker-thread buffers to eliminate per-frame heap churn
+    private val rotationMatrix = Matrix()
+    private val featureVectorBuffer126 = FloatArray(LiteRtSignClassifier.FEATURE_VECTOR_SIZE)
+    private val reusableRawHands = ArrayList<List<HandPoint3D>>(2)
+    private val reusableHandedness = ArrayList<String>(2)
 
     private val isClosed = AtomicBoolean(false)
     private val isInitialized = AtomicBoolean(false)
@@ -80,9 +93,14 @@ class HandLandmarkerEngine(
     override var isAnalysisPaused: Boolean = false
 
     @Volatile
+    override var isLifecyclePaused: Boolean = false
+
+    @Volatile
     private var hasVerifiedNativeDetect: Boolean = false
 
     private var lastAnalyzedUptimeMs: Long = 0L
+    private var lastThermalCheckMs: Long = 0L
+    private var cachedAnalysisIntervalMs: Long = BASE_ANALYSIS_INTERVAL_MS
 
     override fun startAsync() {
         submitOnWorker {
@@ -175,7 +193,7 @@ class HandLandmarkerEngine(
         var orientedBitmap: Bitmap? = null
         var mpImage: MPImage? = null
         try {
-            if (isClosed.get() || isAnalysisPaused) return
+            if (isClosed.get() || isAnalysisPaused || isLifecyclePaused) return
             if (!isInitialized.get()) {
                 liteRtClassifier.initializeOnWorkerThread()
                 setupHandLandmarker()
@@ -184,7 +202,8 @@ class HandLandmarkerEngine(
             val landmarker = handLandmarker ?: return
 
             val nowMs = SystemClock.uptimeMillis()
-            if ((nowMs - lastAnalyzedUptimeMs) < MIN_ANALYSIS_INTERVAL_MS) return
+            val effectiveIntervalMs = resolveAdaptiveIntervalMs(nowMs)
+            if ((nowMs - lastAnalyzedUptimeMs) < effectiveIntervalMs) return
             lastAnalyzedUptimeMs = nowMs
 
             val decoded = imageProxy.toBitmap()
@@ -195,14 +214,15 @@ class HandLandmarkerEngine(
             val rotationDegrees = imageProxy.imageInfo.rotationDegrees
 
             val rotated = if (rotationDegrees != 0) {
-                val matrix = Matrix().apply { postRotate(rotationDegrees.toFloat()) }
+                rotationMatrix.reset()
+                rotationMatrix.postRotate(rotationDegrees.toFloat())
                 Bitmap.createBitmap(
                     decoded,
                     0,
                     0,
                     decoded.width,
                     decoded.height,
-                    matrix,
+                    rotationMatrix,
                     false
                 )
             } else {
@@ -217,7 +237,7 @@ class HandLandmarkerEngine(
                 }
             }
 
-            if (isClosed.get() || isAnalysisPaused) return
+            if (isClosed.get() || isAnalysisPaused || isLifecyclePaused) return
 
             val prefs = if (!hasVerifiedNativeDetect) {
                 runCatching {
@@ -243,7 +263,7 @@ class HandLandmarkerEngine(
                     ?.putBoolean(com.example.SignWaveApplication.KEY_MEDIAPIPE_PENDING, false)
                     ?.commit()
             }
-            if (!isClosed.get() && !isAnalysisPaused) {
+            if (!isClosed.get() && !isAnalysisPaused && !isLifecyclePaused) {
                 handleMediaPipeResult(result)
             }
         } catch (t: Throwable) {
@@ -274,29 +294,69 @@ class HandLandmarkerEngine(
         }
     }
 
+    private fun resolveAdaptiveIntervalMs(nowMs: Long): Long {
+        if ((nowMs - lastThermalCheckMs) < THERMAL_POLL_INTERVAL_MS) {
+            return cachedAnalysisIntervalMs
+        }
+        lastThermalCheckMs = nowMs
+        val pm = powerManager ?: return BASE_ANALYSIS_INTERVAL_MS
+        val thermalInterval = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            when (runCatching { pm.currentThermalStatus }.getOrDefault(PowerManager.THERMAL_STATUS_NONE)) {
+                PowerManager.THERMAL_STATUS_CRITICAL,
+                PowerManager.THERMAL_STATUS_EMERGENCY,
+                PowerManager.THERMAL_STATUS_SHUTDOWN -> CRITICAL_THERMAL_INTERVAL_MS
+                PowerManager.THERMAL_STATUS_SEVERE -> SEVERE_THERMAL_INTERVAL_MS
+                else -> BASE_ANALYSIS_INTERVAL_MS
+            }
+        } else {
+            BASE_ANALYSIS_INTERVAL_MS
+        }
+        val powerSaveInterval = if (runCatching { pm.isPowerSaveMode }.getOrDefault(false)) {
+            POWER_SAVE_INTERVAL_MS
+        } else {
+            BASE_ANALYSIS_INTERVAL_MS
+        }
+        cachedAnalysisIntervalMs = maxOf(thermalInterval, powerSaveInterval)
+        return cachedAnalysisIntervalMs
+    }
+
     private fun handleMediaPipeResult(result: HandLandmarkerResult) {
         if (isClosed.get()) return
         runCatching {
             val timestampMs = SystemClock.uptimeMillis()
             val frontCamera = isFrontCamera
 
-            val rawHands = result.landmarks().map { handPoints ->
-                handPoints.map { pt -> HandPoint3D(pt.x(), pt.y(), pt.z()) }
-            }
-            val handednessLabels = result.handedness().map { categories ->
-                categories.firstOrNull()?.categoryName() ?: "Unknown"
+            reusableRawHands.clear()
+            reusableHandedness.clear()
+            val detectedLandmarks = result.landmarks()
+            val detectedHandedness = result.handedness()
+            for (i in detectedLandmarks.indices) {
+                val handPoints = detectedLandmarks[i]
+                val mappedPoints = ArrayList<HandPoint3D>(handPoints.size)
+                for (j in handPoints.indices) {
+                    val pt = handPoints[j]
+                    mappedPoints.add(HandPoint3D(pt.x(), pt.y(), pt.z()))
+                }
+                reusableRawHands.add(mappedPoints)
+                val label = if (i < detectedHandedness.size) {
+                    detectedHandedness[i].firstOrNull()?.categoryName() ?: "Unknown"
+                } else {
+                    "Unknown"
+                }
+                reusableHandedness.add(label)
             }
 
             val normalizedFrame = LandmarkNormalizer.normalizeFrame(
-                rawHands = rawHands,
-                handednessLabels = handednessLabels,
+                rawHands = reusableRawHands,
+                handednessLabels = reusableHandedness,
                 isFrontCamera = frontCamera,
                 timestampMs = timestampMs
             )
 
             val prediction = if (normalizedFrame.hands.isNotEmpty()) {
                 val liteRtPrediction = if (liteRtClassifier.isLoaded) {
-                    liteRtClassifier.classify(normalizedFrame.toFeatureVector126())
+                    normalizedFrame.fillFeatureVector126(featureVectorBuffer126)
+                    liteRtClassifier.classify(featureVectorBuffer126)
                 } else {
                     null
                 }
@@ -347,6 +407,10 @@ class HandLandmarkerEngine(
     companion object {
         private const val TAG = "HandLandmarkerEngine"
         const val HAND_LANDMARKER_ASSET = "hand_landmarker.task"
-        private const val MIN_ANALYSIS_INTERVAL_MS = 25L
+        private const val BASE_ANALYSIS_INTERVAL_MS = 25L
+        private const val POWER_SAVE_INTERVAL_MS = 55L
+        private const val SEVERE_THERMAL_INTERVAL_MS = 65L
+        private const val CRITICAL_THERMAL_INTERVAL_MS = 120L
+        private const val THERMAL_POLL_INTERVAL_MS = 2_000L
     }
 }

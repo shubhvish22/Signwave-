@@ -5,7 +5,10 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "conversations")
+@Entity(
+    tableName = "conversations",
+    indices = [Index(value = ["updatedAtMs"])]
+)
 data class ConversationEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val title: String,
@@ -23,7 +26,10 @@ data class ConversationEntity(
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index(value = ["conversationId"])]
+    indices = [
+        Index(value = ["conversationId"]),
+        Index(value = ["timestampMs"])
+    ]
 )
 data class MessageEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,

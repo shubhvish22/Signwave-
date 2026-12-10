@@ -1,8 +1,10 @@
 package com.example.data.local
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
 
 interface MessageInboxStore {
     val conversations: Flow<List<ConversationEntity>>
@@ -22,11 +24,12 @@ interface MessageInboxStore {
 }
 
 class RoomMessageInboxRepository(
-    private val dao: InboxDao
+    private val dao: InboxDao,
+    private val onCompactStorage: () -> Unit = {}
 ) : MessageInboxStore {
 
-    override val conversations: Flow<List<ConversationEntity>> = dao.observeConversations()
-    override val messages: Flow<List<MessageEntity>> = dao.observeAllMessages()
+    override val conversations: Flow<List<ConversationEntity>> = dao.observeConversations(limit = 50)
+    override val messages: Flow<List<MessageEntity>> = dao.observeAllMessages(limit = 100)
 
     override suspend fun saveCapturedMessage(
         text: String,
@@ -57,7 +60,7 @@ class RoomMessageInboxRepository(
             existing.id
         }
 
-        return dao.insertMessage(
+        val insertedId = dao.insertMessage(
             MessageEntity(
                 conversationId = conversationId,
                 text = cleanText,
@@ -67,18 +70,29 @@ class RoomMessageInboxRepository(
                 timestampMs = timestampMs
             )
         )
+        dao.pruneOlderMessages(MAX_RETAINED_MESSAGES)
+        return insertedId
     }
 
     override suspend fun deleteMessage(messageId: Long) {
         dao.deleteMessageById(messageId)
+        compactStorage()
     }
 
     override suspend fun clearInbox() {
         dao.clearAllConversations()
+        compactStorage()
+    }
+
+    private suspend fun compactStorage() {
+        withContext(Dispatchers.IO) {
+            runCatching { onCompactStorage() }
+        }
     }
 
     companion object {
         private const val DEFAULT_CONVERSATION_TITLE = "Live Sign Session"
+        const val MAX_RETAINED_MESSAGES = 200
     }
 }
 
@@ -117,7 +131,8 @@ class InMemoryMessageInboxStore : MessageInboxStore {
             signCount = signCount,
             timestampMs = timestampMs
         )
-        _messages.value = listOf(message) + _messages.value
+        _messages.value = (listOf(message) + _messages.value)
+            .take(RoomMessageInboxRepository.MAX_RETAINED_MESSAGES)
         return id
     }
 

@@ -375,4 +375,27 @@ class TranslatorViewModelTest {
             assertEquals(1, viewModel.uiState.value.inboxMessages.size)
         }
     }
+
+    @Test
+    fun setLifecycleActive_pausesRecognitionClearsTransientStateAndResumes() = runTest(testDispatcher) {
+        runWithViewModel(clockProvider = { testScheduler.currentTime }) { viewModel ->
+            viewModel.startRecording()
+            runCurrent()
+            assertTrue(viewModel.uiState.value.isRecording)
+
+            viewModel.setLifecycleActive(false)
+            runCurrent()
+
+            verify { mockEngine.isLifecyclePaused = true }
+            verify { mockEngine.resetMotionState() }
+            verify { mockSpeaker.stop() }
+            assertEquals(false, viewModel.uiState.value.isRecording)
+            assertEquals(0, viewModel.uiState.value.handsDetectedCount)
+            assertNull(viewModel.uiState.value.candidateSign)
+
+            viewModel.setLifecycleActive(true)
+            runCurrent()
+            verify { mockEngine.isLifecyclePaused = false }
+        }
+    }
 }

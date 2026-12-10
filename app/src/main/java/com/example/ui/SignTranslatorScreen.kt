@@ -66,6 +66,7 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -140,13 +141,19 @@ fun SignTranslatorScreen(
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, context) {
+    DisposableEffect(lifecycleOwner, context, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                hasCameraPermission = ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.CAMERA
-                ) == PackageManager.PERMISSION_GRANTED
+            when (event) {
+                Lifecycle.Event.ON_START -> viewModel.setLifecycleActive(true)
+                Lifecycle.Event.ON_RESUME -> {
+                    viewModel.setLifecycleActive(true)
+                    hasCameraPermission = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.CAMERA
+                    ) == PackageManager.PERMISSION_GRANTED
+                }
+                Lifecycle.Event.ON_STOP -> viewModel.setLifecycleActive(false)
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -351,6 +358,20 @@ fun SignTranslatorContent(
         onCloseInbox()
     }
 
+    val currentUiState by rememberUpdatedState(uiState)
+    val isOverlaySheetOpen by remember {
+        derivedStateOf { currentUiState.isReplySheetOpen || currentUiState.isInboxOpen }
+    }
+    val showHandTrackingHud by remember {
+        derivedStateOf {
+            currentUiState.candidateSign != null ||
+                (currentUiState.activeSign == null && currentUiState.handsDetectedCount > 0)
+        }
+    }
+    val inboxMessageCount by remember {
+        derivedStateOf { currentUiState.inboxMessages.size }
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -383,7 +404,7 @@ fun SignTranslatorContent(
         )
 
         // Layer 1 (Top Center): Active Recording Pill + Sign Capsule Popup + Hand-Tracking Pill
-        if (!uiState.isReplySheetOpen && !uiState.isInboxOpen) {
+        if (!isOverlaySheetOpen) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -407,8 +428,7 @@ fun SignTranslatorContent(
                 SignMeaningCapsule(activeSign = uiState.activeSign)
 
                 AnimatedVisibility(
-                    visible = uiState.candidateSign != null ||
-                        (uiState.activeSign == null && uiState.handsDetectedCount > 0),
+                    visible = showHandTrackingHud,
                     enter = fadeIn(animationSpec = tween(durationMillis = 120)),
                     exit = fadeOut(animationSpec = tween(durationMillis = 150))
                 ) {
@@ -447,7 +467,7 @@ fun SignTranslatorContent(
         }
 
         // Layer 2 & Layer 3 (Bottom Center Stack): Translation Bubble + Record/Inbox Controls + AI Voice Orb
-        if (!uiState.isReplySheetOpen && !uiState.isInboxOpen) {
+        if (!isOverlaySheetOpen) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -477,7 +497,7 @@ fun SignTranslatorContent(
                         onStopRecord = onStopRecord
                     )
                     InboxPillButton(
-                        messageCount = uiState.inboxMessages.size,
+                        messageCount = inboxMessageCount,
                         onClick = onOpenInbox
                     )
                 }
@@ -831,7 +851,11 @@ private fun HandTrackingHudPill(
         ) {
             Box(
                 modifier = Modifier
-                    .size((8 * dotScale).dp)
+                    .size(8.dp)
+                    .graphicsLayer {
+                        scaleX = dotScale
+                        scaleY = dotScale
+                    }
                     .clip(CircleShape)
                     .background(dotColor)
             )

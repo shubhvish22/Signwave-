@@ -11,8 +11,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.Closeable
 import java.util.Locale
-import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 interface VoiceSpeaker : Closeable {
     val isSpeaking: StateFlow<Boolean>
@@ -89,6 +89,7 @@ class SignVoiceSpeaker internal constructor(
     private val isClosed = AtomicBoolean(false)
     private val isConfigured = AtomicBoolean(false)
     private val initSucceededBeforeAssign = AtomicBoolean(false)
+    private val utteranceCounter = AtomicLong(0L)
 
     private val _isSpeaking = MutableStateFlow(false)
     override val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
@@ -205,7 +206,7 @@ class SignVoiceSpeaker internal constructor(
         if (clean.isEmpty()) return
         synchronized(engineLock) {
             if (isClosed.get() || _isMuted.value || !_isReady.value) return
-            val utteranceId = "sign_${UUID.randomUUID()}"
+            val utteranceId = "sign_${utteranceCounter.incrementAndGet()}"
             runCatching {
                 val result = tts?.speak(clean, TextToSpeech.QUEUE_ADD, null, utteranceId)
                 if (result == TextToSpeech.ERROR) {
@@ -223,7 +224,7 @@ class SignVoiceSpeaker internal constructor(
         if (clean.isEmpty()) return
         synchronized(engineLock) {
             if (isClosed.get() || _isMuted.value || !_isReady.value) return
-            val utteranceId = "replay_${UUID.randomUUID()}"
+            val utteranceId = "replay_${utteranceCounter.incrementAndGet()}"
             runCatching {
                 val result = tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
                 if (result == TextToSpeech.ERROR) {

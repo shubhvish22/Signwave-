@@ -119,9 +119,12 @@ class SignTranslatorViewModel internal constructor(
                 onPipelineError = { /* Gracefully allow camera preview to remain active */ }
             )
         },
-        inboxStore = RoomMessageInboxRepository(
-            SignWaveDatabase.getInstance(application).inboxDao()
-        )
+        inboxStore = SignWaveDatabase.getInstance(application).let { db ->
+            RoomMessageInboxRepository(
+                dao = db.inboxDao(),
+                onCompactStorage = db::runIncrementalVacuum
+            )
+        }
     )
 
     private val signLanguageTranslator = SignLanguageTranslator(dictionary)
@@ -225,6 +228,40 @@ class SignTranslatorViewModel internal constructor(
 
     fun analyzeFrame(imageProxy: ImageProxy) {
         handLandmarkerEngine.analyzeImageProxy(imageProxy)
+    }
+
+    fun setLifecycleActive(active: Boolean) {
+        handLandmarkerEngine.isLifecyclePaused = !active
+        if (!active) {
+            recordingTimerJob?.cancel()
+            recordingTimerJob = null
+            speaker.stop()
+            handLandmarkerEngine.resetMotionState()
+            synchronized(stateLock) {
+                capturedEvents.clear()
+                stabilityFilter.reset()
+            }
+            _lockInProgress.value = 0f
+            _uiState.update { current ->
+                if (!current.isRecording &&
+                    current.handsDetectedCount == 0 &&
+                    current.candidateSign == null &&
+                    current.lockInProgress == 0f
+                ) {
+                    current
+                } else {
+                    current.copy(
+                        isRecording = false,
+                        elapsedSeconds = 0,
+                        capturedSignCount = 0,
+                        liveCapturedGlosses = "",
+                        handsDetectedCount = 0,
+                        candidateSign = null,
+                        lockInProgress = 0f
+                    )
+                }
+            }
+        }
     }
 
     internal fun handleRecognizedFrame(frame: NormalizedHandFrame, prediction: RawSignPrediction?) {

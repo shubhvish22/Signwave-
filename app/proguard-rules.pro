@@ -12,10 +12,32 @@
 #   public *;
 #}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Preserve kotlinx.serialization @Serializable models and serializers
+-keepattributes *Annotation*,InnerClasses
+-dontnote kotlinx.serialization.AnnotationsKt
+-keepclassmembers class kotlinx.serialization.json.** {
+    *** Companion;
+}
+-keepclasseswithmembers class kotlinx.serialization.json.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep,includedescriptorclasses class com.example.data.**$$serializer { *; }
+-keepclassmembers class com.example.data.** {
+    *** Companion;
+}
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Room Database generated implementations & entities
+-keep class * extends androidx.room.RoomDatabase
+-keep class com.example.data.local.** { *; }
+-dontwarn androidx.room.paging.**
+
+# MediaPipe & LiteRT native JNI hooks
+-keep class com.google.mediapipe.** { *; }
+-keep class com.google.ai.edge.litert.** { *; }
+-dontwarn com.google.mediapipe.**
+-dontwarn com.google.ai.edge.litert.**
+
+# CameraX reflection & config
+-keep class androidx.camera.** { *; }
+-keepclassmembers class * implements androidx.camera.core.impl.Config$Option { *; }
+

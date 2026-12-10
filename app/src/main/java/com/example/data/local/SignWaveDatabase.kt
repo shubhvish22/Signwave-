@@ -4,14 +4,21 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [ConversationEntity::class, MessageEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class SignWaveDatabase : RoomDatabase() {
     abstract fun inboxDao(): InboxDao
+
+    fun runIncrementalVacuum() {
+        runCatching {
+            openHelper.writableDatabase.query("PRAGMA incremental_vacuum(16)").close()
+        }
+    }
 
     companion object {
         @Volatile
@@ -24,6 +31,16 @@ abstract class SignWaveDatabase : RoomDatabase() {
                     SignWaveDatabase::class.java,
                     "signwave_inbox.db"
                 )
+                    .addCallback(
+                        object : Callback() {
+                            override fun onOpen(db: SupportSQLiteDatabase) {
+                                super.onOpen(db)
+                                runCatching {
+                                    db.query("PRAGMA auto_vacuum = INCREMENTAL").close()
+                                }
+                            }
+                        }
+                    )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

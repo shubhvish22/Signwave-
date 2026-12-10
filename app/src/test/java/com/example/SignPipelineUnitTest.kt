@@ -165,4 +165,43 @@ class SignPipelineUnitTest {
         assertEquals("sign_hello", lastPrediction?.signId)
         assertEquals(true, lastPrediction?.isDynamic)
     }
+
+    @Test
+    fun normalizedHandFrame_fillFeatureVector126_reusesAndZeroesPreAllocatedBuffer() {
+        val handA = NormalizedHand(
+            landmarks = List(21) { idx -> HandPoint3D(idx * 0.01f, idx * 0.02f, -0.05f) },
+            wristAnchorX = 0.5f,
+            wristAnchorY = 0.5f,
+            palmScale = 0.2f
+        )
+        val handB = NormalizedHand(
+            landmarks = List(21) { idx -> HandPoint3D(0.5f + idx * 0.01f, 0.3f, 0.05f) },
+            wristAnchorX = 0.3f,
+            wristAnchorY = 0.5f,
+            palmScale = 0.2f
+        )
+        val reusableBuffer = FloatArray(126)
+
+        val twoHandFrame = NormalizedHandFrame(
+            hands = listOf(handA, handB),
+            timestampMs = 100L,
+            isFrontCamera = true
+        )
+        val resultTwo = twoHandFrame.fillFeatureVector126(reusableBuffer)
+        assertTrue(resultTwo === reusableBuffer)
+        assertEquals(0.01f, reusableBuffer[3], 1e-5f)
+        assertEquals(0.5f, reusableBuffer[63], 1e-5f)
+        assertEquals(0.05f, reusableBuffer[65], 1e-5f)
+
+        // Reuse the same buffer for a single-hand frame and ensure hand 2 slots are zeroed
+        val singleHandFrame = NormalizedHandFrame(
+            hands = listOf(handA),
+            timestampMs = 140L,
+            isFrontCamera = true
+        )
+        singleHandFrame.fillFeatureVector126(reusableBuffer)
+        assertEquals(0f, reusableBuffer[63], 1e-6f)
+        assertEquals(0f, reusableBuffer[65], 1e-6f)
+        assertEquals(0f, reusableBuffer[125], 1e-6f)
+    }
 }
