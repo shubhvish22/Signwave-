@@ -141,4 +141,23 @@ class SignLanguageTranslatorTest {
             assertTrue(SignLanguageTranslator.gestureInstruction(it.definition.id).isNotBlank())
         }
     }
+
+    @Test
+    fun expandedPhrasesDirectionsAndDailyWordsConvertWithoutFingerspelling() {
+        val translator = loadTranslator()
+        val tokens = translator.translate("Wait a minute, stay safe, turn left, see you soon")
+        val wordTokens = tokens.filterIsInstance<SignTranscriptToken.WordSign>()
+
+        assertEquals(listOf("WAIT", "SAFE", "LEFT", "SOON"), wordTokens.map { it.definition.gloss })
+        wordTokens.forEach {
+            assertTrue(SignLanguageTranslator.gestureInstruction(it.definition.id).isNotBlank())
+        }
+
+        val dailyTokens = translator.translate("Breakfast lunch dinner together, no worries")
+        val dailyWords = dailyTokens.filterIsInstance<SignTranscriptToken.WordSign>()
+        assertEquals(
+            listOf("BREAKFAST", "LUNCH", "DINNER", "TOGETHER", "OK"),
+            dailyWords.map { it.definition.gloss }
+        )
+    }
 }

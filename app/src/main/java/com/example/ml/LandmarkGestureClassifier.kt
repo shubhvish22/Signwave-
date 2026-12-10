@@ -61,7 +61,7 @@ class LandmarkGestureClassifier {
         }
 
         // 4. Check static whole-word & fingerspelling handshapes
-        return classifyStaticSign(geom)
+        return classifyStaticSign(primary, geom)
     }
 
     private fun isPalmInDynamicMotion(): Boolean {
@@ -105,6 +105,7 @@ class LandmarkGestureClassifier {
         val indexMiddleSpread: Float,
         val middleRingSpread: Float,
         val thumbUp: Boolean,
+        val thumbDown: Boolean,
         val fingersUp: Boolean,
         val indexHorizontal: Boolean,
         val handCurvedC: Boolean,
@@ -130,8 +131,9 @@ class LandmarkGestureClassifier {
         val indexMiddleSpread = dist2D(lm[8], lm[12])
         val middleRingSpread = dist2D(lm[12], lm[16])
 
-        // Thumb pointing upward (y negative in normalized image space since top is 0)
+        // Thumb pointing upward or downward (y negative = up, positive = down in normalized image space)
         val thumbUp = thumbExt && (lm[4].y < lm[2].y - 0.18f) && abs(lm[4].y - lm[2].y) > abs(lm[4].x - lm[2].x)
+        val thumbDown = thumbExt && (lm[4].y > lm[2].y + 0.18f) && abs(lm[4].y - lm[2].y) > abs(lm[4].x - lm[2].x)
         val fingersUp = lm[8].y < lm[5].y - 0.18f
         val indexHorizontal = indexExt && abs(lm[8].x - lm[5].x) > abs(lm[8].y - lm[5].y) * 1.20f
 
@@ -154,6 +156,7 @@ class LandmarkGestureClassifier {
             indexMiddleSpread = indexMiddleSpread,
             middleRingSpread = middleRingSpread,
             thumbUp = thumbUp,
+            thumbDown = thumbDown,
             fingersUp = fingersUp,
             indexHorizontal = indexHorizontal,
             handCurvedC = handCurvedC,
@@ -181,6 +184,23 @@ class LandmarkGestureClassifier {
         val bPinched = gB.thumbIndexPinch < 0.36f && gB.thumbMiddlePinch < 0.44f
         if (aPinched && bPinched && wristDist < 0.34f) {
             return RawSignPrediction("sign_more", 0.89f, isDynamic = true)
+        }
+
+        // FRIEND: Two closed fists linked close together
+        val aClosed = !gA.indexExtended && !gA.middleExtended && !gA.ringExtended && !gA.pinkyExtended && !gA.thumbUp && !gA.thumbDown
+        val bClosed = !gB.indexExtended && !gB.middleExtended && !gB.ringExtended && !gB.pinkyExtended && !gB.thumbUp && !gB.thumbDown
+        if (aClosed && bClosed && wristDist < 0.24f) {
+            return RawSignPrediction("sign_friend", 0.88f, isDynamic = true)
+        }
+
+        // WAIT vs FINISH with two open palms
+        if (aIsOpen && bIsOpen) {
+            if (wristDist > 0.56f) {
+                return RawSignPrediction("sign_finish", 0.88f, isDynamic = true)
+            }
+            if (wristDist >= 0.16f && gA.fingersUp && gB.fingersUp) {
+                return RawSignPrediction("sign_wait", 0.87f, isDynamic = false)
+            }
         }
 
         return null
@@ -223,6 +243,7 @@ class LandmarkGestureClassifier {
 
         val isOpenPalm = geom.indexExtended && geom.middleExtended && geom.ringExtended && geom.pinkyExtended
         val isClosedFist = !geom.indexExtended && !geom.middleExtended && !geom.ringExtended && !geom.pinkyExtended
+        val isPinchedO = isClosedFist && geom.thumbIndexPinch < 0.36f && geom.thumbMiddlePinch < 0.44f
 
         // HELLO: Open palm with lateral wave oscillation
         if (isOpenPalm && spanX > 0.048f && (xDirectionChanges >= 1 || spanX > 0.095f)) {
@@ -234,18 +255,33 @@ class LandmarkGestureClassifier {
             return RawSignPrediction("sign_thank_you", 0.90f, isDynamic = true)
         }
 
+        // WELCOME: Flat open palm sweeping smoothly inward in lower/mid chest zone without waving
+        if (isOpenPalm && hand.wristAnchorY >= 0.50f && spanX in 0.045f..0.095f && xDirectionChanges == 0 && spanY < 0.04f) {
+            return RawSignPrediction("sign_welcome", 0.87f, isDynamic = true)
+        }
+
         // PLEASE: Open palm making circular rubbing motion in mid-lower frame (chest)
         if (isOpenPalm && hand.wristAnchorY > 0.40f && spanX > 0.04f && spanY > 0.04f) {
             return RawSignPrediction("sign_please", 0.87f, isDynamic = true)
         }
 
+        // EAT: Pinched flat-O raised toward mouth area
+        if (isPinchedO && (netDy < -0.032f || hand.wristAnchorY < 0.42f)) {
+            return RawSignPrediction("sign_eat", 0.88f, isDynamic = true)
+        }
+
+        // BATHROOM: Closed fist shaking laterally side-to-side
+        if (isClosedFist && !geom.thumbUp && !geom.thumbDown && spanX > 0.055f && spanX > spanY * 1.25f && xDirectionChanges >= 1) {
+            return RawSignPrediction("sign_bathroom", 0.88f, isDynamic = true)
+        }
+
         // YES: Closed S-fist nodding vertically
-        if (isClosedFist && !geom.thumbUp && spanY > 0.042f && spanY > spanX * 1.18f) {
+        if (isClosedFist && !geom.thumbUp && !geom.thumbDown && spanY > 0.042f && spanY > spanX * 1.18f) {
             return RawSignPrediction("sign_yes", 0.89f, isDynamic = true)
         }
 
         // SORRY: Closed fist making circular motion over chest
-        if (isClosedFist && !geom.thumbUp && spanX > 0.04f && spanY > 0.04f && hand.wristAnchorY > 0.40f) {
+        if (isClosedFist && !geom.thumbUp && !geom.thumbDown && spanX > 0.04f && spanY > 0.04f && hand.wristAnchorY > 0.40f) {
             return RawSignPrediction("sign_sorry", 0.86f, isDynamic = true)
         }
 
@@ -254,10 +290,15 @@ class LandmarkGestureClassifier {
             return RawSignPrediction("sign_no", 0.88f, isDynamic = true)
         }
 
+        // COME: Single index finger beckoning vertically
+        if (!geom.thumbExtended && geom.indexExtended && !geom.middleExtended && !geom.ringExtended && !geom.pinkyExtended && spanY > 0.045f) {
+            return RawSignPrediction("sign_come", 0.86f, isDynamic = true)
+        }
+
         return null
     }
 
-    private fun classifyStaticSign(geom: HandGeometry): RawSignPrediction? {
+    private fun classifyStaticSign(hand: NormalizedHand, geom: HandGeometry): RawSignPrediction? {
         // I LOVE YOU: Thumb, index, and pinky extended; middle & ring curled
         if (geom.thumbExtended && geom.indexExtended && !geom.middleExtended && !geom.ringExtended && geom.pinkyExtended) {
             return RawSignPrediction("sign_love", 0.94f, isDynamic = false)
@@ -278,6 +319,11 @@ class LandmarkGestureClassifier {
             return RawSignPrediction("sign_good", 0.92f, isDynamic = false)
         }
 
+        // BAD: Thumbs-down gesture
+        if (geom.thumbDown && !geom.indexExtended && !geom.middleExtended && !geom.ringExtended && !geom.pinkyExtended) {
+            return RawSignPrediction("sign_bad", 0.91f, isDynamic = false)
+        }
+
         // STOP: All 5 digits extended upright & splayed
         if (geom.thumbExtended && geom.indexExtended && geom.middleExtended && geom.ringExtended && geom.pinkyExtended && geom.fingersUp) {
             return RawSignPrediction("sign_stop", 0.89f, isDynamic = false)
@@ -288,30 +334,46 @@ class LandmarkGestureClassifier {
             return RawSignPrediction("letter_b", 0.87f, isDynamic = false)
         }
 
-        // PEACE / V: Index & middle extended and separated, others closed
+        // Letter K: Thumb, index, and middle extended upright
+        if (geom.thumbExtended && geom.indexExtended && geom.middleExtended && !geom.ringExtended && !geom.pinkyExtended && !geom.indexHorizontal) {
+            return RawSignPrediction("letter_k", 0.88f, isDynamic = false)
+        }
+
+        // PEACE / V / U / H: Index & middle extended, others closed
         if (geom.indexExtended && geom.middleExtended && !geom.ringExtended && !geom.pinkyExtended && !geom.thumbExtended) {
-            return if (geom.indexHorizontal) {
-                RawSignPrediction("letter_h", 0.88f, isDynamic = false)
-            } else if (geom.indexMiddleSpread > 0.28f) {
-                RawSignPrediction("sign_peace", 0.90f, isDynamic = false)
-            } else {
-                RawSignPrediction("letter_v", 0.86f, isDynamic = false)
+            return when {
+                geom.indexHorizontal -> RawSignPrediction("letter_h", 0.88f, isDynamic = false)
+                geom.indexMiddleSpread > 0.28f -> RawSignPrediction("sign_peace", 0.90f, isDynamic = false)
+                geom.indexMiddleSpread <= 0.17f -> RawSignPrediction("letter_u", 0.87f, isDynamic = false)
+                else -> RawSignPrediction("letter_v", 0.86f, isDynamic = false)
             }
         }
 
-        // Letter L: Thumb and index extended at right angle
+        // Letter G (horizontal) vs Letter L (vertical): Thumb and index extended
         if (geom.thumbExtended && geom.indexExtended && !geom.middleExtended && !geom.ringExtended && !geom.pinkyExtended) {
-            return RawSignPrediction("letter_l", 0.90f, isDynamic = false)
+            return if (geom.indexHorizontal) {
+                RawSignPrediction("letter_g", 0.88f, isDynamic = false)
+            } else {
+                RawSignPrediction("letter_l", 0.90f, isDynamic = false)
+            }
         }
 
-        // Letter D: Only index extended straight up
+        // ME (index pointing horizontally near chest) vs Letter D (index straight up)
         if (!geom.thumbExtended && geom.indexExtended && !geom.middleExtended && !geom.ringExtended && !geom.pinkyExtended) {
-            return RawSignPrediction("letter_d", 0.88f, isDynamic = false)
+            return if (!geom.fingersUp && hand.wristAnchorY > 0.48f) {
+                RawSignPrediction("sign_me", 0.87f, isDynamic = false)
+            } else {
+                RawSignPrediction("letter_d", 0.88f, isDynamic = false)
+            }
         }
 
-        // Letter Y: Thumb and pinky extended
+        // PHONE (Y-hand held up near ear/cheek) vs Letter Y
         if (geom.thumbExtended && !geom.indexExtended && !geom.middleExtended && !geom.ringExtended && geom.pinkyExtended) {
-            return RawSignPrediction("letter_y", 0.90f, isDynamic = false)
+            return if (hand.wristAnchorY < 0.44f) {
+                RawSignPrediction("sign_phone", 0.89f, isDynamic = false)
+            } else {
+                RawSignPrediction("letter_y", 0.90f, isDynamic = false)
+            }
         }
 
         // Letter I: Only pinky extended
@@ -331,9 +393,13 @@ class LandmarkGestureClassifier {
             return RawSignPrediction("letter_c", 0.85f, isDynamic = false)
         }
 
-        // Letter A: Compact fist with thumb resting alongside index
-        if (!geom.indexExtended && !geom.middleExtended && !geom.ringExtended && !geom.pinkyExtended && !geom.thumbUp) {
-            return RawSignPrediction("letter_a", 0.84f, isDynamic = false)
+        // Letter A (thumb resting alongside fist) vs Letter S (thumb tucked tightly across fist)
+        if (!geom.indexExtended && !geom.middleExtended && !geom.ringExtended && !geom.pinkyExtended && !geom.thumbUp && !geom.thumbDown) {
+            return if (geom.thumbExtended) {
+                RawSignPrediction("letter_a", 0.84f, isDynamic = false)
+            } else {
+                RawSignPrediction("letter_s", 0.84f, isDynamic = false)
+            }
         }
 
         return null

@@ -140,6 +140,106 @@
     "icon_asset": "ic_sign_default"
   },
   {
+    "id": "sign_welcome",
+    "gloss": "WELCOME",
+    "meaning": "Warm welcome",
+    "category": "Greetings & Politeness",
+    "is_dynamic": true,
+    "is_fingerspelling": false,
+    "spoken_phrase": "Welcome",
+    "icon_asset": "ic_sign_hello"
+  },
+  {
+    "id": "sign_wait",
+    "gloss": "WAIT",
+    "meaning": "Pause a moment",
+    "category": "Conversation",
+    "is_dynamic": false,
+    "is_fingerspelling": false,
+    "spoken_phrase": "Wait",
+    "icon_asset": "ic_sign_stop"
+  },
+  {
+    "id": "sign_finish",
+    "gloss": "FINISH",
+    "meaning": "All done",
+    "category": "Conversation",
+    "is_dynamic": true,
+    "is_fingerspelling": false,
+    "spoken_phrase": "Finished",
+    "icon_asset": "ic_sign_ok"
+  },
+  {
+    "id": "sign_bad",
+    "gloss": "BAD",
+    "meaning": "Negative or unwell",
+    "category": "Conversation",
+    "is_dynamic": false,
+    "is_fingerspelling": false,
+    "spoken_phrase": "Bad",
+    "icon_asset": "ic_sign_no"
+  },
+  {
+    "id": "sign_bathroom",
+    "gloss": "BATHROOM",
+    "meaning": "Restroom request",
+    "category": "Essentials & Safety",
+    "is_dynamic": true,
+    "is_fingerspelling": false,
+    "spoken_phrase": "Bathroom",
+    "icon_asset": "ic_sign_default"
+  },
+  {
+    "id": "sign_eat",
+    "gloss": "EAT",
+    "meaning": "Food or meal",
+    "category": "Daily Life",
+    "is_dynamic": true,
+    "is_fingerspelling": false,
+    "spoken_phrase": "Eat",
+    "icon_asset": "ic_sign_please"
+  },
+  {
+    "id": "sign_come",
+    "gloss": "COME",
+    "meaning": "Come over here",
+    "category": "Conversation",
+    "is_dynamic": true,
+    "is_fingerspelling": false,
+    "spoken_phrase": "Come here",
+    "icon_asset": "ic_sign_default"
+  },
+  {
+    "id": "sign_phone",
+    "gloss": "PHONE",
+    "meaning": "Phone or call",
+    "category": "Daily Life",
+    "is_dynamic": false,
+    "is_fingerspelling": false,
+    "spoken_phrase": "Call me",
+    "icon_asset": "ic_sign_love"
+  },
+  {
+    "id": "sign_me",
+    "gloss": "ME",
+    "meaning": "Referring to self",
+    "category": "Conversation",
+    "is_dynamic": false,
+    "is_fingerspelling": false,
+    "spoken_phrase": "Me",
+    "icon_asset": "ic_sign_default"
+  },
+  {
+    "id": "sign_friend",
+    "gloss": "FRIEND",
+    "meaning": "Close friend",
+    "category": "Expression",
+    "is_dynamic": true,
+    "is_fingerspelling": false,
+    "spoken_phrase": "Friend",
+    "icon_asset": "ic_sign_good"
+  },
+  {
     "id": "letter_a",
     "gloss": "A",
     "meaning": "Fingerspelled letter",
@@ -190,6 +290,16 @@
     "icon_asset": "ic_sign_ok"
   },
   {
+    "id": "letter_g",
+    "gloss": "G",
+    "meaning": "Fingerspelled letter",
+    "category": "Fingerspelling",
+    "is_dynamic": false,
+    "is_fingerspelling": true,
+    "spoken_phrase": "G",
+    "icon_asset": "ic_sign_default"
+  },
+  {
     "id": "letter_h",
     "gloss": "H",
     "meaning": "Fingerspelled letter",
@@ -207,6 +317,16 @@
     "is_dynamic": false,
     "is_fingerspelling": true,
     "spoken_phrase": "I",
+    "icon_asset": "ic_sign_default"
+  },
+  {
+    "id": "letter_k",
+    "gloss": "K",
+    "meaning": "Fingerspelled letter",
+    "category": "Fingerspelling",
+    "is_dynamic": false,
+    "is_fingerspelling": true,
+    "spoken_phrase": "K",
     "icon_asset": "ic_sign_default"
   },
   {
@@ -228,6 +348,26 @@
     "is_fingerspelling": true,
     "spoken_phrase": "O",
     "icon_asset": "ic_sign_ok"
+  },
+  {
+    "id": "letter_s",
+    "gloss": "S",
+    "meaning": "Fingerspelled letter",
+    "category": "Fingerspelling",
+    "is_dynamic": false,
+    "is_fingerspelling": true,
+    "spoken_phrase": "S",
+    "icon_asset": "ic_sign_yes"
+  },
+  {
+    "id": "letter_u",
+    "gloss": "U",
+    "meaning": "Fingerspelled letter",
+    "category": "Fingerspelling",
+    "is_dynamic": false,
+    "is_fingerspelling": true,
+    "spoken_phrase": "U",
+    "icon_asset": "ic_sign_default"
   },
   {
     "id": "letter_v",

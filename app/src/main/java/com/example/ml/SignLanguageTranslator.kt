@@ -54,6 +54,26 @@ class SignLanguageTranslator(
         listOf("good", "night") to "sign_night",
         listOf("how", "much") to "sign_money",
         listOf("what", "time") to "sign_time",
+        listOf("see", "you", "soon") to "sign_soon",
+        listOf("see", "you", "tomorrow") to "sign_tomorrow",
+        listOf("wait", "a", "minute") to "sign_wait",
+        listOf("wait", "a", "second") to "sign_wait",
+        listOf("hold", "on") to "sign_wait",
+        listOf("be", "careful") to "sign_careful",
+        listOf("stay", "safe") to "sign_safe",
+        listOf("feel", "better") to "sign_good",
+        listOf("get", "well") to "sign_good",
+        listOf("slow", "down") to "sign_slow",
+        listOf("speak", "slowly") to "sign_slow",
+        listOf("sit", "down") to "sign_sit",
+        listOf("stand", "up") to "sign_stand",
+        listOf("wake", "up") to "sign_morning",
+        listOf("go", "straight") to "sign_straight",
+        listOf("turn", "left") to "sign_left",
+        listOf("turn", "right") to "sign_right",
+        listOf("no", "worries") to "sign_ok",
+        listOf("whats", "up") to "sign_how",
+        listOf("what", "happened") to "sign_what",
 
         // Core dictionary signs & synonyms
         listOf("hello") to "sign_hello",
@@ -327,7 +347,61 @@ class SignLanguageTranslator(
         listOf("seven") to "sign_num_7",
         listOf("eight") to "sign_num_8",
         listOf("nine") to "sign_num_9",
-        listOf("ten") to "sign_num_10"
+        listOf("ten") to "sign_num_10",
+
+        // Additional everyday words & conversational sentences
+        listOf("soon") to "sign_soon",
+        listOf("shortly") to "sign_soon",
+        listOf("yesterday") to "sign_yesterday",
+        listOf("day") to "sign_day",
+        listOf("days") to "sign_day",
+        listOf("week") to "sign_week",
+        listOf("together") to "sign_together",
+        listOf("alone") to "sign_alone",
+        listOf("solo") to "sign_alone",
+        listOf("busy") to "sign_busy",
+        listOf("free") to "sign_free",
+        listOf("available") to "sign_free",
+        listOf("late") to "sign_late",
+        listOf("delayed") to "sign_late",
+        listOf("early") to "sign_early",
+        listOf("inside") to "sign_inside",
+        listOf("outside") to "sign_outside",
+        listOf("left") to "sign_left",
+        listOf("straight") to "sign_straight",
+        listOf("ahead") to "sign_straight",
+        listOf("near") to "sign_near",
+        listOf("far") to "sign_far",
+        listOf("breakfast") to "sign_breakfast",
+        listOf("lunch") to "sign_lunch",
+        listOf("dinner") to "sign_dinner",
+        listOf("rain") to "sign_rain",
+        listOf("sun") to "sign_sun",
+        listOf("sunny") to "sign_sun",
+        listOf("hope") to "sign_hope",
+        listOf("try") to "sign_try",
+        listOf("find") to "sign_find",
+        listOf("start") to "sign_start",
+        listOf("begin") to "sign_start",
+        listOf("bring") to "sign_bring",
+        listOf("keep") to "sign_keep",
+        listOf("use") to "sign_use",
+        listOf("play") to "sign_play",
+        listOf("rest") to "sign_rest",
+        listOf("relax") to "sign_rest",
+        listOf("share") to "sign_share",
+        listOf("send") to "sign_send",
+        listOf("message") to "sign_send",
+        listOf("text") to "sign_send",
+        listOf("agree") to "sign_agree",
+        listOf("lost") to "sign_lost",
+        listOf("missing") to "sign_lost",
+        listOf("ticket") to "sign_ticket",
+        listOf("travel") to "sign_travel",
+        listOf("trip") to "sign_travel",
+        listOf("cant") to "sign_no",
+        listOf("wont") to "sign_no",
+        listOf("youre") to "sign_you"
     )
 
     private val conversationalSigns: Map<String, SignDefinition> = listOf(
@@ -466,7 +540,43 @@ class SignLanguageTranslator(
         convSign("sign_num_7", "7", "Number seven", "Numbers", false),
         convSign("sign_num_8", "8", "Number eight", "Numbers", false),
         convSign("sign_num_9", "9", "Number nine", "Numbers", false),
-        convSign("sign_num_10", "10", "Number ten", "Numbers", true)
+        convSign("sign_num_10", "10", "Number ten", "Numbers", true),
+        convSign("sign_soon", "SOON", "In a little while", "Time", true),
+        convSign("sign_yesterday", "YESTERDAY", "Previous day", "Time", true),
+        convSign("sign_day", "DAY", "Day / Daytime", "Time", true),
+        convSign("sign_week", "WEEK", "Seven days", "Time", true),
+        convSign("sign_together", "TOGETHER", "With each other", "Conversation", true),
+        convSign("sign_alone", "ALONE", "By oneself", "Conversation", true),
+        convSign("sign_busy", "BUSY", "Occupied / Busy", "Daily Life", true),
+        convSign("sign_free", "FREE", "Available / Free", "Daily Life", true),
+        convSign("sign_late", "LATE", "Running late", "Time", true),
+        convSign("sign_early", "EARLY", "Ahead of time", "Time", true),
+        convSign("sign_inside", "INSIDE", "Indoors / Inside", "Directions", true),
+        convSign("sign_outside", "OUTSIDE", "Outdoors / Outside", "Directions", true),
+        convSign("sign_left", "LEFT", "To the left", "Directions", true),
+        convSign("sign_straight", "STRAIGHT", "Straight ahead", "Directions", true),
+        convSign("sign_near", "NEAR", "Close by", "Directions", true),
+        convSign("sign_far", "FAR", "Long distance", "Directions", true),
+        convSign("sign_breakfast", "BREAKFAST", "Morning meal", "Daily Life", true),
+        convSign("sign_lunch", "LUNCH", "Midday meal", "Daily Life", true),
+        convSign("sign_dinner", "DINNER", "Evening meal", "Daily Life", true),
+        convSign("sign_rain", "RAIN", "Rainy weather", "Weather", true),
+        convSign("sign_sun", "SUN", "Bright sunshine", "Weather", true),
+        convSign("sign_hope", "HOPE", "Wish / Hope", "Feelings", true),
+        convSign("sign_try", "TRY", "Attempt / Try", "Actions", true),
+        convSign("sign_find", "FIND", "Discover / Locate", "Actions", true),
+        convSign("sign_start", "START", "Begin / Start", "Actions", true),
+        convSign("sign_bring", "BRING", "Carry here", "Actions", true),
+        convSign("sign_keep", "KEEP", "Hold onto", "Actions", true),
+        convSign("sign_use", "USE", "Make use of", "Actions", true),
+        convSign("sign_play", "PLAY", "Play / Game", "Actions", true),
+        convSign("sign_rest", "REST", "Take a break", "Health", true),
+        convSign("sign_share", "SHARE", "Share with others", "Conversation", true),
+        convSign("sign_send", "SEND", "Send a message", "Actions", true),
+        convSign("sign_agree", "AGREE", "Same mind / Agree", "Conversation", true),
+        convSign("sign_lost", "LOST", "Lost / Cannot find", "Safety", true),
+        convSign("sign_ticket", "TICKET", "Travel or entry pass", "Travel", true),
+        convSign("sign_travel", "TRAVEL", "Trip / Journey", "Travel", true)
     ).associateBy { it.id }
 
     fun translate(input: String): List<SignTranscriptToken> {
@@ -527,7 +637,7 @@ class SignLanguageTranslator(
     }
 
     private fun resolveSignDefinition(signId: String): SignDefinition? {
-        return dictionary.getById(signId) ?: conversationalSigns[signId]
+        return conversationalSigns[signId] ?: dictionary.getById(signId)
     }
 
     private fun convSign(
@@ -723,6 +833,42 @@ class SignLanguageTranslator(
             "sign_num_8" -> "Touch middle fingertip to thumb with three fingers up ('8')"
             "sign_num_9" -> "Touch index tip to thumb with three fingers up ('9')"
             "sign_num_10" -> "Hold thumbs-up 'A' hand and wiggle wrist side-to-side ('10')"
+            "sign_soon" -> "Hold 'F' or index finger near chin and twist wrist forward twice"
+            "sign_yesterday" -> "Touch 'A' thumb to cheek, then rock backward toward ear"
+            "sign_day" -> "Hold index finger upright on opposite horizontal forearm and arc down"
+            "sign_week" -> "Slide upright index finger smoothly across opposite open palm"
+            "sign_together" -> "Press both 'A' fists side-by-side and circle forward together"
+            "sign_alone" -> "Hold upright index finger in front and trace a small circle"
+            "sign_busy" -> "Tap 'B' hand edge back-and-forth across opposite closed fist"
+            "sign_free" -> "Cross both 'F' hands at chest, then turn outward smoothly"
+            "sign_late" -> "Drop flat open hand backward at waist side twice"
+            "sign_early" -> "Slide bent middle finger cleanly over back of opposite fist"
+            "sign_inside" -> "Dip pinched flat-O fingers smoothly into opposite cupped C-hand"
+            "sign_outside" -> "Pull pinched hand out of opposite C-hand and open fingers"
+            "sign_left" -> "Hold upright 'L' hand and turn smoothly toward your left"
+            "sign_straight" -> "Point flat 'B' hand forward and slide straight ahead"
+            "sign_near" -> "Bring bent palm closely in front of opposite stationary bent palm"
+            "sign_far" -> "Start with 'A' fists together, then move one smoothly forward"
+            "sign_breakfast" -> "Sign 'EAT' at mouth, then raise open palm like 'MORNING'"
+            "sign_lunch" -> "Sign 'EAT' at mouth, then tap 'L' thumb cleanly to chin"
+            "sign_dinner" -> "Sign 'EAT' at mouth, then tap 'D' hand gently to chin"
+            "sign_rain" -> "Hold both claw hands high and lower fingers gently like falling rain"
+            "sign_sun" -> "Trace a small circle near forehead, then open fingers wide downward"
+            "sign_hope" -> "Hold open hands facing each other and bend fingers together twice"
+            "sign_try" -> "Push both 'T' fists smoothly forward and slightly downward"
+            "sign_find" -> "Pinch index and thumb together while lifting upward cleanly"
+            "sign_start" -> "Place index between opposite index and middle fingers and twist"
+            "sign_bring" -> "Hold both flat palms upward and sweep smoothly toward yourself"
+            "sign_keep" -> "Place stacked 'K' fingers firmly on top of opposite 'K' hand"
+            "sign_use" -> "Circle upright 'U' hand gently forward in front of chest"
+            "sign_play" -> "Hold both 'Y' hands up and shake wrists cheerfully"
+            "sign_rest" -> "Cross flat open palms gently across your chest/shoulders"
+            "sign_share" -> "Sweep flat hand edge side-to-side over opposite vertical palm"
+            "sign_send" -> "Slide bent fingertips off back of opposite hand outward"
+            "sign_agree" -> "Touch forehead with index, then drop both index fingers parallel"
+            "sign_lost" -> "Hold both spread hands up and drop wrists apart helplessly"
+            "sign_ticket" -> "Pinch 'V' fingers briskly across edge of opposite flat palm"
+            "sign_travel" -> "Move bent 'V' hand forward in small gentle arcs"
 
             else -> "Show fingerspelled handshape clearly at chest height"
         }

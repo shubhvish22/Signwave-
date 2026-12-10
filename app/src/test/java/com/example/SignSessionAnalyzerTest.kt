@@ -56,4 +56,32 @@ class SignSessionAnalyzerTest {
         assertEquals(0, result.capturedSignCount)
         assertEquals("", result.glossSequence)
     }
+
+    @Test
+    fun translatesExpandedEverydayNeedsAndGreetingsIntoNaturalSentences() {
+        val eatResult = SignSessionAnalyzer.analyzeSequence(
+            listOf(
+                CapturedSignEvent("sign_me", "ME", "Me", false, 0.90f, 100L),
+                CapturedSignEvent("sign_eat", "EAT", "Eat", false, 0.89f, 900L),
+                CapturedSignEvent("sign_please", "PLEASE", "Please", false, 0.91f, 1_700L)
+            )
+        )
+        assertEquals("May I have something to eat, please?", eatResult.sentence)
+
+        val bathroomResult = SignSessionAnalyzer.analyzeSequence(
+            listOf(
+                CapturedSignEvent("sign_hello", "HELLO", "Hello", false, 0.92f, 100L),
+                CapturedSignEvent("sign_bathroom", "BATHROOM", "Bathroom", false, 0.88f, 900L)
+            )
+        )
+        assertEquals("Hello, where is the bathroom?", bathroomResult.sentence)
+
+        val finishResult = SignSessionAnalyzer.analyzeSequence(
+            listOf(
+                CapturedSignEvent("sign_finish", "FINISH", "Finished", false, 0.90f, 100L),
+                CapturedSignEvent("sign_thank_you", "THANK YOU", "Thank you", false, 0.93f, 900L)
+            )
+        )
+        assertEquals("I am finished, thank you.", finishResult.sentence)
+    }
 }

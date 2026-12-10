@@ -204,4 +204,66 @@ class SignPipelineUnitTest {
         assertEquals(0f, reusableBuffer[65], 1e-6f)
         assertEquals(0f, reusableBuffer[125], 1e-6f)
     }
+
+    @Test
+    fun landmarkGestureClassifier_recognizesThumbsDownBadAndLateralBathroomShake() {
+        val classifier = LandmarkGestureClassifier()
+
+        // Thumbs-down (BAD)
+        val thumbsDownFist = MutableList(21) { HandPoint3D(0f, 0.1f, 0f) }.apply {
+            this[0] = HandPoint3D(0f, 0f, 0f)
+            this[2] = HandPoint3D(0.20f, 0.10f, 0f)
+            this[3] = HandPoint3D(0.28f, 0.30f, 0f)
+            this[4] = HandPoint3D(0.32f, 0.58f, 0f)
+            this[5] = HandPoint3D(0.05f, -0.35f, 0f)
+            this[6] = HandPoint3D(0.06f, -0.45f, 0f)
+            this[8] = HandPoint3D(0.05f, -0.25f, 0f)
+            this[10] = HandPoint3D(-0.05f, -0.45f, 0f)
+            this[12] = HandPoint3D(-0.05f, -0.25f, 0f)
+            this[14] = HandPoint3D(-0.15f, -0.42f, 0f)
+            this[16] = HandPoint3D(-0.15f, -0.24f, 0f)
+            this[17] = HandPoint3D(-0.22f, -0.32f, 0f)
+            this[18] = HandPoint3D(-0.22f, -0.40f, 0f)
+            this[20] = HandPoint3D(-0.22f, -0.22f, 0f)
+        }
+        val badPrediction = classifier.classify(
+            NormalizedHandFrame(
+                hands = listOf(NormalizedHand(thumbsDownFist, 0.5f, 0.5f, 0.2f)),
+                timestampMs = 100L,
+                isFrontCamera = true
+            )
+        )
+        assertEquals("sign_bad", badPrediction?.signId)
+
+        // Lateral closed-fist shake (BATHROOM)
+        classifier.reset()
+        val closedFist = MutableList(21) { HandPoint3D(0f, -0.2f, 0f) }.apply {
+            this[0] = HandPoint3D(0f, 0f, 0f)
+            this[2] = HandPoint3D(0.18f, -0.15f, 0f)
+            this[3] = HandPoint3D(0.10f, -0.22f, 0f)
+            this[4] = HandPoint3D(0.05f, -0.25f, 0f)
+            this[5] = HandPoint3D(0.12f, -0.45f, 0f)
+            this[6] = HandPoint3D(0.12f, -0.55f, 0f)
+            this[8] = HandPoint3D(0.12f, -0.30f, 0f)
+            this[10] = HandPoint3D(0.0f, -0.56f, 0f)
+            this[12] = HandPoint3D(0.0f, -0.30f, 0f)
+            this[14] = HandPoint3D(-0.12f, -0.52f, 0f)
+            this[16] = HandPoint3D(-0.12f, -0.28f, 0f)
+            this[17] = HandPoint3D(-0.22f, -0.42f, 0f)
+            this[18] = HandPoint3D(-0.22f, -0.48f, 0f)
+            this[20] = HandPoint3D(-0.22f, -0.26f, 0f)
+        }
+        val shakeX = listOf(0.42f, 0.50f, 0.43f, 0.51f)
+        var bathroomPrediction: RawSignPrediction? = null
+        shakeX.forEachIndexed { idx, x ->
+            bathroomPrediction = classifier.classify(
+                NormalizedHandFrame(
+                    hands = listOf(NormalizedHand(closedFist, x, 0.5f, 0.2f)),
+                    timestampMs = 200L + idx * 35L,
+                    isFrontCamera = true
+                )
+            )
+        }
+        assertEquals("sign_bathroom", bathroomPrediction?.signId)
+    }
 }
