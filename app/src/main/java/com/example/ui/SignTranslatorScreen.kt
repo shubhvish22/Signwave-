@@ -221,7 +221,7 @@ fun SignTranslatorScreen(
         uiState = uiState,
         hasCameraPermission = hasCameraPermission,
         permissionRequestedOnce = permissionRequestedOnce,
-        frostedPrivacyBlur = !uiState.isRecording,
+        frostedPrivacyBlur = false,
         analysisExecutor = viewModel.handLandmarkerEngine.safeAnalysisExecutor,
         onAnalyzeFrame = viewModel::analyzeFrame,
         onFocusPeekChanged = viewModel::setFocusPeek,
