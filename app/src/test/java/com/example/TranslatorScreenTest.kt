@@ -388,14 +388,15 @@ class TranslatorScreenTest {
     }
 
     @Test
-    fun creatorCreditSectionDisplaysBelowInboxAndSupportsOptionalGithubLink() {
+    fun creatorCreditSectionDisplaysAtBottomOfScreenAndBelowInboxWithOptionalGithubLink() {
         var openedUrl: String? = null
+        var uiState by mutableStateOf(SignTranslatorUiState(isInboxOpen = false))
 
         composeTestRule.setContent {
             SignVoiceTheme {
                 Box(modifier = Modifier.width(360.dp).height(760.dp)) {
                     SignTranslatorContent(
-                        uiState = SignTranslatorUiState(isInboxOpen = true),
+                        uiState = uiState,
                         hasCameraPermission = true,
                         enableLiveCamera = false
                     )
@@ -403,16 +404,24 @@ class TranslatorScreenTest {
             }
         }
 
+        // Visible cleanly at the bottom of the main Translator screen
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("inbox_sheet").assertIsDisplayed()
         composeTestRule.onNodeWithTag("creator_credit_section").assertIsDisplayed()
         composeTestRule.onNodeWithTag("creator_app_version_text")
-            .assertTextContains("Sign Language Translator (v", substring = true)
+            .assertTextContains("Sign Language Translator")
+        composeTestRule.onNodeWithTag("creator_version_pill")
+            .assertIsDisplayed()
         composeTestRule.onNodeWithTag("creator_name_text")
             .assertTextContains("Created by Shubh Vishwakarma")
         composeTestRule.onNodeWithTag("creator_subtitle_text")
             .assertTextContains("Built for real-time sign language translation", substring = true)
         composeTestRule.onNodeWithTag("creator_github_chip").assertDoesNotExist()
+
+        // Also displayed cleanly inside the Inbox sheet
+        uiState = uiState.copy(isInboxOpen = true)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("inbox_sheet").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("creator_credit_section").assertIsDisplayed()
 
         // Verify optional configured GitHub URL renders chip and opens safely on tap
         composeTestRule.setContent {

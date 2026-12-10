@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,7 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -41,13 +40,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.R
 import com.example.ui.theme.AuroraCyan
-import com.example.ui.theme.AuroraIndigo
 import com.example.ui.theme.GlassBubbleBackdrop
 import com.example.ui.theme.GlassCapsuleBorder
 import com.example.ui.theme.GlassCapsuleFill
@@ -55,7 +55,7 @@ import com.example.ui.theme.GlassTextPrimary
 import com.example.ui.theme.GlassTextSecondary
 
 /**
- * Minimal dark frosted-glass Developer / Creator Credit footer card matching
+ * Centered minimal dark frosted-glass Developer / Creator Credit card matching
  * SignWave's translucent camera & glass sheet aesthetic.
  */
 @Composable
@@ -84,7 +84,7 @@ fun CreatorCreditSection(
         }
     }
 
-    val cardShape = RoundedCornerShape(18.dp)
+    val cardShape = RoundedCornerShape(22.dp)
     val baseModifier = modifier
         .fillMaxWidth()
         .clip(cardShape)
@@ -107,103 +107,94 @@ fun CreatorCreditSection(
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = interactiveCardModifier.padding(horizontal = 16.dp, vertical = 14.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = interactiveCardModifier.padding(horizontal = 18.dp, vertical = 14.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxWidth()
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            Text(
+                text = stringResource(R.string.creator_app_title),
+                style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
+                color = GlassTextPrimary,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.testTag("creator_app_version_text")
+            )
+
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(34.dp)
                     .clip(CircleShape)
-                    .background(
-                        Brush.linearGradient(
-                            listOf(
-                                AuroraCyan.copy(alpha = 0.22f),
-                                AuroraIndigo.copy(alpha = 0.28f)
-                            )
-                        )
-                    )
-                    .border(1.dp, GlassCapsuleBorder, CircleShape)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Code,
-                    contentDescription = null,
-                    tint = AuroraCyan,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-
-            Column(
-                modifier = Modifier.weight(1f)
+                    .background(Color.White.copy(alpha = 0.10f))
+                    .border(0.5.dp, GlassCapsuleBorder, CircleShape)
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                    .testTag("creator_version_pill")
             ) {
                 Text(
-                    text = stringResource(R.string.creator_app_title_version, versionName),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = GlassTextPrimary,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.testTag("creator_app_version_text")
+                    text = stringResource(R.string.creator_version_pill, versionName),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace
+                    ),
+                    color = GlassTextSecondary
                 )
-                Text(
-                    text = stringResource(R.string.creator_credit_line),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = AuroraCyan,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.testTag("creator_name_text")
-                )
-            }
-
-            if (hasValidUrl) {
-                val chipInteractionSource = remember { MutableInteractionSource() }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
-                        .background(AuroraCyan.copy(alpha = 0.14f))
-                        .border(1.dp, AuroraCyan.copy(alpha = 0.42f), CircleShape)
-                        .clickable(
-                            interactionSource = chipInteractionSource,
-                            indication = ripple(color = AuroraCyan.copy(alpha = 0.30f)),
-                            onClick = launchExternalLink
-                        )
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                        .testTag("creator_github_chip")
-                        .semantics(mergeDescendants = true) {
-                            contentDescription = githubCd
-                            role = Role.Button
-                        }
-                ) {
-                    Text(
-                        text = stringResource(R.string.creator_github_chip),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = GlassTextPrimary
-                    )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                        contentDescription = null,
-                        tint = AuroraCyan,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = stringResource(R.string.creator_credit_line),
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+            color = AuroraCyan,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.testTag("creator_name_text")
+        )
 
         Text(
             text = stringResource(R.string.creator_credit_subtitle),
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
             color = GlassTextSecondary,
-            textAlign = TextAlign.Start,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("creator_subtitle_text")
+            textAlign = TextAlign.Center,
+            modifier = Modifier.testTag("creator_subtitle_text")
         )
+
+        if (hasValidUrl) {
+            Spacer(modifier = Modifier.height(4.dp))
+            val chipInteractionSource = remember { MutableInteractionSource() }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(CircleShape)
+                    .background(AuroraCyan.copy(alpha = 0.14f))
+                    .border(1.dp, AuroraCyan.copy(alpha = 0.42f), CircleShape)
+                    .clickable(
+                        interactionSource = chipInteractionSource,
+                        indication = ripple(color = AuroraCyan.copy(alpha = 0.30f)),
+                        onClick = launchExternalLink
+                    )
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .testTag("creator_github_chip")
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = githubCd
+                        role = Role.Button
+                    }
+            ) {
+                Text(
+                    text = stringResource(R.string.creator_github_chip),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = GlassTextPrimary
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                    contentDescription = null,
+                    tint = AuroraCyan,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
     }
 }
 

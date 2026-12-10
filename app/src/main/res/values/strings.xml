@@ -91,10 +91,10 @@
     <string name="stage_next_cd">Next sign</string>
 
     <!-- Developer / Creator Credit -->
-    <string name="creator_app_title_version">Sign Language Translator (v%1$s)</string>
+    <string name="creator_app_title">Sign Language Translator</string>
+    <string name="creator_version_pill">v%1$s</string>
     <string name="creator_credit_line">Created by Shubh Vishwakarma</string>
     <string name="creator_credit_subtitle">Built for real-time sign language translation with voice, text, and meaning cards.</string>
-    <string name="creator_footer_compact">Sign Language Translator (v%1$s) • Created by Shubh Vishwakarma</string>
     <string name="creator_github_chip">GitHub</string>
     <string name="creator_github_cd">Open GitHub link</string>
     <string name="creator_github_unavailable">No browser found to open link</string>
