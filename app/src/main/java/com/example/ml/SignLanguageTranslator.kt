@@ -580,11 +580,12 @@ class SignLanguageTranslator(
     ).associateBy { it.id }
 
     fun translate(input: String): List<SignTranscriptToken> {
-        val cleanedWords = input
-            .trim()
+        val sanitized = com.example.security.InputSanitizer.sanitizeReplyInput(input)
+        val cleanedWords = sanitized
             .split(Regex("\\s+"))
             .map { it.lowercase().replace(Regex("[^a-z0-9]"), "") }
             .filter { it.isNotEmpty() }
+            .take(MAX_TRANSLATION_WORDS)
 
         if (cleanedWords.isEmpty()) return emptyList()
 
@@ -676,6 +677,8 @@ class SignLanguageTranslator(
     }
 
     companion object {
+        private const val MAX_TRANSLATION_WORDS = 120
+
         fun gestureInstruction(signId: String): String = when (signId) {
             "sign_hello" -> "Raise open hand near forehead or shoulder and wave"
             "sign_welcome" -> "Sweep flat open palm smoothly inward toward your waist"

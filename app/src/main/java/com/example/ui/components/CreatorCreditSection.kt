@@ -68,8 +68,7 @@ fun CreatorCreditSection(
     val context = LocalContext.current
     val normalizedUrl = remember(githubUrl) { githubUrl.trim() }
     val hasValidUrl = remember(normalizedUrl) {
-        normalizedUrl.startsWith("https://", ignoreCase = true) ||
-            normalizedUrl.startsWith("http://", ignoreCase = true)
+        com.example.security.InputSanitizer.isSafeExternalWebUrl(normalizedUrl)
     }
     val unavailableMessage = stringResource(R.string.creator_github_unavailable)
     val githubCd = stringResource(R.string.creator_github_cd)
@@ -204,7 +203,7 @@ internal fun openExternalUrlSafely(
     unavailableMessage: String
 ): Boolean {
     val cleanUrl = url.trim()
-    if (cleanUrl.isEmpty()) return false
+    if (!com.example.security.InputSanitizer.isSafeExternalWebUrl(cleanUrl)) return false
     return try {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(cleanUrl)).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

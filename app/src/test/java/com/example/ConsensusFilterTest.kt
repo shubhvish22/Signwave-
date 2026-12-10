@@ -162,4 +162,37 @@ class ConsensusFilterTest {
         assertNotNull(dynamicCommit)
         assertEquals("sign_hello", dynamicCommit?.signId)
     }
+
+    @Test
+    fun dynamicRingBufferWrapsAroundCleanlyAndDropsOldestEntriesOverMultipleCycles() {
+        val fastFilter = TemporalStabilityFilter()
+
+        // Fill and wrap the 8-slot ring buffer with 4 rotating signs; slots 4..11 keep two sign_thank_you entries (indices 7 & 11)
+        for (i in 0 until 12) {
+            val signId = when (i % 4) {
+                0 -> "sign_hello"
+                1 -> "sign_please"
+                2 -> "sign_water"
+                else -> "sign_thank_you"
+            }
+            val update = fastFilter.process(
+                RawSignPrediction(signId, 0.88f, isDynamic = true),
+                100L + i * 33L
+            )
+            assertNull("Mixed dynamic frames must not falsely commit at index $i", update.committedPrediction)
+        }
+
+        // First subsequent sign_thank_you brings count to 3/4 (not committed); second brings count to 4/4 -> commits
+        val thirdMatch = fastFilter.process(RawSignPrediction("sign_thank_you", 0.92f, isDynamic = true), 600L)
+        assertNull(thirdMatch.committedPrediction)
+        assertEquals(0.75f, thirdMatch.lockInProgress, 1e-4f)
+
+        val fourthMatch = fastFilter.process(RawSignPrediction("sign_thank_you", 0.92f, isDynamic = true), 633L)
+        assertNotNull("Wrapped ring buffer should commit once 4 matching frames fill window", fourthMatch.committedPrediction)
+        assertEquals("sign_thank_you", fourthMatch.committedPrediction?.signId)
+
+        // Immediate repeat inside 1s cooldown stays suppressed
+        val cooldownSuppressed = fastFilter.process(RawSignPrediction("sign_thank_you", 0.95f, isDynamic = true), 700L)
+        assertNull(cooldownSuppressed.committedPrediction)
+    }
 }

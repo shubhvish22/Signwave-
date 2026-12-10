@@ -4,6 +4,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -60,19 +61,19 @@ fun SignMeaningCapsule(
     AnimatedVisibility(
         visible = activeSign != null,
         enter = fadeIn(
-            animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+            animationSpec = tween(durationMillis = 180)
         ) + scaleIn(
-            initialScale = 0.86f,
+            initialScale = 0.88f,
             animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMediumLow
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMedium
             )
         ),
         exit = fadeOut(
-            animationSpec = spring(stiffness = Spring.StiffnessMedium)
+            animationSpec = tween(durationMillis = 160)
         ) + scaleOut(
             targetScale = 0.90f,
-            animationSpec = spring(stiffness = Spring.StiffnessMedium)
+            animationSpec = tween(durationMillis = 160)
         ),
         modifier = modifier
     ) {
@@ -146,14 +147,7 @@ private fun SignHandshapeBadge(
         modifier = modifier
             .size(36.dp)
             .clip(CircleShape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        AuroraCyan.copy(alpha = 0.30f),
-                        AuroraIndigo.copy(alpha = 0.36f)
-                    )
-                )
-            )
+            .background(BadgeBackgroundBrush)
             .border(1.dp, GlassCapsuleBorder, CircleShape)
     ) {
         if (sign.isFingerspelling) {
@@ -171,3 +165,10 @@ private fun SignHandshapeBadge(
         }
     }
 }
+
+private val BadgeBackgroundBrush = Brush.linearGradient(
+    colors = listOf(
+        AuroraCyan.copy(alpha = 0.30f),
+        AuroraIndigo.copy(alpha = 0.36f)
+    )
+)

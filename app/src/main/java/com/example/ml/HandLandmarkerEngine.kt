@@ -2,7 +2,9 @@ package com.example.ml
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Matrix
+import android.graphics.PixelFormat
 import android.os.Build
 import android.os.PowerManager
 import android.os.Process
@@ -79,8 +81,12 @@ class HandLandmarkerEngine(
 
     // Pre-allocated worker-thread buffers to eliminate per-frame heap churn
     private val rotationMatrix = Matrix()
+    private val rotationCanvas = Canvas()
+    private var reusableRawBitmap: Bitmap? = null
+    private var reusableRotatedBitmap: Bitmap? = null
     private val featureVectorBuffer126 = FloatArray(LiteRtSignClassifier.FEATURE_VECTOR_SIZE)
     private val reusableRawHands = ArrayList<List<HandPoint3D>>(2)
+    private val reusableHandPointScratch = Array(2) { ArrayList<HandPoint3D>(NormalizedHand.LANDMARK_COUNT) }
     private val reusableHandedness = ArrayList<String>(2)
 
     private val isClosed = AtomicBoolean(false)
@@ -189,8 +195,8 @@ class HandLandmarkerEngine(
      * Always closes [imageProxy], [MPImage], and recycled [Bitmap]s deterministically.
      */
     override fun analyzeImageProxy(imageProxy: ImageProxy) {
-        var rawBitmap: Bitmap? = null
-        var orientedBitmap: Bitmap? = null
+        var tempDecodedBitmap: Bitmap? = null
+        var tempOrientedBitmap: Bitmap? = null
         var mpImage: MPImage? = null
         try {
             if (isClosed.get() || isAnalysisPaused || isLifecyclePaused) return
@@ -203,37 +209,47 @@ class HandLandmarkerEngine(
 
             val nowMs = SystemClock.uptimeMillis()
             val effectiveIntervalMs = resolveAdaptiveIntervalMs(nowMs)
-            if ((nowMs - lastAnalyzedUptimeMs) < effectiveIntervalMs) return
-            lastAnalyzedUptimeMs = nowMs
-
-            val decoded = imageProxy.toBitmap()
-            rawBitmap = decoded
-            if (decoded.width <= 0 || decoded.height <= 0) {
+            if (effectiveIntervalMs == Long.MAX_VALUE || (nowMs - lastAnalyzedUptimeMs) < effectiveIntervalMs) {
                 return
             }
-            val rotationDegrees = imageProxy.imageInfo.rotationDegrees
+            lastAnalyzedUptimeMs = nowMs
 
-            val rotated = if (rotationDegrees != 0) {
-                rotationMatrix.reset()
-                rotationMatrix.postRotate(rotationDegrees.toFloat())
-                Bitmap.createBitmap(
-                    decoded,
-                    0,
-                    0,
-                    decoded.width,
-                    decoded.height,
-                    rotationMatrix,
-                    false
-                )
+            val width = imageProxy.width
+            val height = imageProxy.height
+            if (width <= 0 || height <= 0) return
+
+            val rotationDegrees = imageProxy.imageInfo.rotationDegrees
+            val packedRgba = acquirePackedRgbaBitmapOrNull(imageProxy, width, height)
+            val sourceBitmap = packedRgba ?: imageProxy.toBitmap().also { tempDecodedBitmap = it }
+
+            val inputBitmap = if (rotationDegrees != 0) {
+                if (packedRgba != null) {
+                    rotateIntoReusableBitmap(packedRgba, rotationDegrees)
+                } else {
+                    rotationMatrix.reset()
+                    rotationMatrix.postRotate(rotationDegrees.toFloat())
+                    Bitmap.createBitmap(
+                        sourceBitmap,
+                        0,
+                        0,
+                        sourceBitmap.width,
+                        sourceBitmap.height,
+                        rotationMatrix,
+                        false
+                    ).also { tempOrientedBitmap = it }
+                }
             } else {
-                decoded
+                sourceBitmap
             }
 
-            orientedBitmap = if (rotated.config == Bitmap.Config.ARGB_8888) {
-                rotated
+            val argbBitmap = if (inputBitmap.config == Bitmap.Config.ARGB_8888) {
+                inputBitmap
             } else {
-                rotated.copy(Bitmap.Config.ARGB_8888, false).also {
-                    if (it !== rotated && !rotated.isRecycled) rotated.recycle()
+                inputBitmap.copy(Bitmap.Config.ARGB_8888, false).also { copied ->
+                    if (tempOrientedBitmap === inputBitmap && !inputBitmap.isRecycled) {
+                        inputBitmap.recycle()
+                    }
+                    tempOrientedBitmap = copied
                 }
             }
 
@@ -255,7 +271,7 @@ class HandLandmarkerEngine(
                     ?.commit()
             }
 
-            mpImage = BitmapImageBuilder(orientedBitmap).build()
+            mpImage = BitmapImageBuilder(argbBitmap).build()
             val result = landmarker.detect(mpImage)
             if (!hasVerifiedNativeDetect) {
                 hasVerifiedNativeDetect = true
@@ -281,17 +297,76 @@ class HandLandmarkerEngine(
         } finally {
             runCatching { mpImage?.close() }
             runCatching {
-                if (orientedBitmap != null && !orientedBitmap.isRecycled) {
-                    orientedBitmap.recycle()
+                if (tempOrientedBitmap != null && !tempOrientedBitmap.isRecycled) {
+                    tempOrientedBitmap.recycle()
                 }
             }
             runCatching {
-                if (rawBitmap != null && rawBitmap !== orientedBitmap && !rawBitmap.isRecycled) {
-                    rawBitmap.recycle()
+                if (tempDecodedBitmap != null &&
+                    tempDecodedBitmap !== tempOrientedBitmap &&
+                    !tempDecodedBitmap.isRecycled
+                ) {
+                    tempDecodedBitmap.recycle()
                 }
             }
             runCatching { imageProxy.close() }
         }
+    }
+
+    private fun acquirePackedRgbaBitmapOrNull(
+        imageProxy: ImageProxy,
+        width: Int,
+        height: Int
+    ): Bitmap? {
+        if (imageProxy.format != PixelFormat.RGBA_8888 || imageProxy.planes.size != 1) {
+            return null
+        }
+        val plane = imageProxy.planes[0]
+        if (plane.rowStride != width * 4) return null
+
+        val existing = reusableRawBitmap
+        val target = if (existing != null &&
+            !existing.isRecycled &&
+            existing.width == width &&
+            existing.height == height
+        ) {
+            existing
+        } else {
+            runCatching { existing?.recycle() }
+            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
+                reusableRawBitmap = it
+            }
+        }
+        val buffer = plane.buffer
+        buffer.rewind()
+        target.copyPixelsFromBuffer(buffer)
+        return target
+    }
+
+    private fun rotateIntoReusableBitmap(src: Bitmap, rotationDegrees: Int): Bitmap {
+        val swapDimensions = rotationDegrees == 90 || rotationDegrees == 270
+        val outWidth = if (swapDimensions) src.height else src.width
+        val outHeight = if (swapDimensions) src.width else src.height
+        val existing = reusableRotatedBitmap
+        val dst = if (existing != null &&
+            !existing.isRecycled &&
+            existing.width == outWidth &&
+            existing.height == outHeight
+        ) {
+            existing
+        } else {
+            runCatching { existing?.recycle() }
+            Bitmap.createBitmap(outWidth, outHeight, Bitmap.Config.ARGB_8888).also {
+                reusableRotatedBitmap = it
+            }
+        }
+        rotationMatrix.reset()
+        rotationMatrix.postTranslate(-src.width / 2f, -src.height / 2f)
+        rotationMatrix.postRotate(rotationDegrees.toFloat())
+        rotationMatrix.postTranslate(outWidth / 2f, outHeight / 2f)
+        rotationCanvas.setBitmap(dst)
+        rotationCanvas.drawBitmap(src, rotationMatrix, null)
+        return dst
     }
 
     private fun resolveAdaptiveIntervalMs(nowMs: Long): Long {
@@ -302,14 +377,18 @@ class HandLandmarkerEngine(
         val pm = powerManager ?: return BASE_ANALYSIS_INTERVAL_MS
         val thermalInterval = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             when (runCatching { pm.currentThermalStatus }.getOrDefault(PowerManager.THERMAL_STATUS_NONE)) {
-                PowerManager.THERMAL_STATUS_CRITICAL,
                 PowerManager.THERMAL_STATUS_EMERGENCY,
-                PowerManager.THERMAL_STATUS_SHUTDOWN -> CRITICAL_THERMAL_INTERVAL_MS
+                PowerManager.THERMAL_STATUS_SHUTDOWN -> Long.MAX_VALUE
+                PowerManager.THERMAL_STATUS_CRITICAL -> CRITICAL_THERMAL_INTERVAL_MS
                 PowerManager.THERMAL_STATUS_SEVERE -> SEVERE_THERMAL_INTERVAL_MS
                 else -> BASE_ANALYSIS_INTERVAL_MS
             }
         } else {
             BASE_ANALYSIS_INTERVAL_MS
+        }
+        if (thermalInterval == Long.MAX_VALUE) {
+            cachedAnalysisIntervalMs = Long.MAX_VALUE
+            return Long.MAX_VALUE
         }
         val powerSaveInterval = if (runCatching { pm.isPowerSaveMode }.getOrDefault(false)) {
             POWER_SAVE_INTERVAL_MS
@@ -330,14 +409,16 @@ class HandLandmarkerEngine(
             reusableHandedness.clear()
             val detectedLandmarks = result.landmarks()
             val detectedHandedness = result.handedness()
-            for (i in detectedLandmarks.indices) {
+            val handCount = minOf(detectedLandmarks.size, reusableHandPointScratch.size)
+            for (i in 0 until handCount) {
                 val handPoints = detectedLandmarks[i]
-                val mappedPoints = ArrayList<HandPoint3D>(handPoints.size)
+                val scratchList = reusableHandPointScratch[i]
+                scratchList.clear()
                 for (j in handPoints.indices) {
                     val pt = handPoints[j]
-                    mappedPoints.add(HandPoint3D(pt.x(), pt.y(), pt.z()))
+                    scratchList.add(HandPoint3D(pt.x(), pt.y(), pt.z()))
                 }
-                reusableRawHands.add(mappedPoints)
+                reusableRawHands.add(scratchList)
                 val label = if (i < detectedHandedness.size) {
                     detectedHandedness[i].firstOrNull()?.categoryName() ?: "Unknown"
                 } else {
@@ -394,6 +475,12 @@ class HandLandmarkerEngine(
                     runCatching { handLandmarker?.close() }
                     handLandmarker = null
                     runCatching { liteRtClassifier.close() }
+                    runCatching {
+                        reusableRotatedBitmap?.let { if (!it.isRecycled) it.recycle() }
+                        reusableRawBitmap?.let { if (!it.isRecycled) it.recycle() }
+                    }
+                    reusableRotatedBitmap = null
+                    reusableRawBitmap = null
                     kinematicClassifier.reset()
                 }
             }

@@ -16,6 +16,17 @@
     <string name="camera_mode_rear">Rear</string>
     <string name="cd_switch_camera_front">Using front camera. Tap to switch to rear camera for someone in front of you.</string>
     <string name="cd_switch_camera_rear">Using rear camera for someone in front of you. Tap to switch to front camera.</string>
+    <string name="flash_mode_off">Off</string>
+    <string name="flash_mode_on">On</string>
+    <string name="flash_mode_auto">Auto</string>
+    <string name="flash_toast_off">Flash off</string>
+    <string name="flash_toast_on">Flash on</string>
+    <string name="flash_toast_auto">Flash auto</string>
+    <string name="flash_unavailable_toast">Flash unavailable on this camera</string>
+    <string name="cd_flash_mode_off">Flash off. Tap to turn flash on.</string>
+    <string name="cd_flash_mode_on">Flash on. Tap to switch to auto flash.</string>
+    <string name="cd_flash_mode_auto">Auto flash active. Tap to turn flash off.</string>
+    <string name="cd_flash_unavailable">Flash unavailable on current camera.</string>
 
     <!-- Center Record & Voice Orb Accessibility -->
     <string name="orb_cd_listening">Record button. Press and hold while signing, then release to translate and speak.</string>

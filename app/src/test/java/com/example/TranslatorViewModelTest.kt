@@ -18,7 +18,9 @@ import com.example.ml.RawSignPrediction
 import com.example.ml.SignRecognitionEngine
 import com.example.ml.SignTranscriptToken
 import com.example.ml.TemporalStabilityFilter
+import com.example.ui.FlashMode
 import com.example.ui.SignTranslatorViewModel
+import com.example.ui.components.AutoFlashEvaluator
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -389,12 +391,14 @@ class TranslatorViewModelTest {
             verify { mockEngine.isLifecyclePaused = true }
             verify { mockEngine.resetMotionState() }
             verify { mockSpeaker.stop() }
+            assertEquals(false, viewModel.uiState.value.isLifecycleActive)
             assertEquals(false, viewModel.uiState.value.isRecording)
             assertEquals(0, viewModel.uiState.value.handsDetectedCount)
             assertNull(viewModel.uiState.value.candidateSign)
 
             viewModel.setLifecycleActive(true)
             runCurrent()
+            assertTrue(viewModel.uiState.value.isLifecycleActive)
             verify { mockEngine.isLifecyclePaused = false }
         }
     }
@@ -457,6 +461,99 @@ class TranslatorViewModelTest {
             runCurrent()
             assertEquals(0, viewModel.uiState.value.activePlaybackStep)
             assertEquals(7, viewModel.uiState.value.activePlaybackLetter)
+        }
+    }
+
+    @Test
+    fun cycleFlashModeCyclesOffOnAutoOffAndResetsWhenFlashUnavailable() = runTest(testDispatcher) {
+        runWithViewModel(clockProvider = { testScheduler.currentTime }) { viewModel ->
+            // Unavailable camera shows helpful toast and stays OFF
+            assertEquals(FlashMode.OFF, viewModel.uiState.value.flashMode)
+            viewModel.cycleFlashMode("Flash off", "Flash on", "Flash auto", "Flash unavailable")
+            runCurrent()
+            assertEquals(FlashMode.OFF, viewModel.uiState.value.flashMode)
+            assertEquals("Flash unavailable", viewModel.uiState.value.ephemeralToast)
+
+            // When camera reports flash hardware, cycles OFF -> ON -> AUTO -> OFF
+            viewModel.setHasFlashUnit(true)
+            viewModel.cycleFlashMode("Flash off", "Flash on", "Flash auto", "Flash unavailable")
+            runCurrent()
+            assertEquals(FlashMode.ON, viewModel.uiState.value.flashMode)
+            assertEquals("Flash on", viewModel.uiState.value.ephemeralToast)
+
+            viewModel.cycleFlashMode("Flash off", "Flash on", "Flash auto", "Flash unavailable")
+            runCurrent()
+            assertEquals(FlashMode.AUTO, viewModel.uiState.value.flashMode)
+            assertEquals("Flash auto", viewModel.uiState.value.ephemeralToast)
+
+            viewModel.cycleFlashMode("Flash off", "Flash on", "Flash auto", "Flash unavailable")
+            runCurrent()
+            assertEquals(FlashMode.OFF, viewModel.uiState.value.flashMode)
+            assertEquals("Flash off", viewModel.uiState.value.ephemeralToast)
+
+            // Switching to a camera without flash turns active mode safely back to OFF
+            viewModel.cycleFlashMode("Flash off", "Flash on", "Flash auto", "Flash unavailable")
+            runCurrent()
+            assertEquals(FlashMode.ON, viewModel.uiState.value.flashMode)
+            viewModel.setHasFlashUnit(false)
+            runCurrent()
+            assertEquals(false, viewModel.uiState.value.hasFlashUnit)
+            assertEquals(FlashMode.OFF, viewModel.uiState.value.flashMode)
+        }
+    }
+
+    @Test
+    fun autoFlashEvaluatorUsesHysteresisAndCooldownToPreventFlicker() {
+        val evaluator = AutoFlashEvaluator(
+            darkThreshold = 55f,
+            brightThreshold = 155f,
+            sampleIntervalMs = 400L,
+            minSwitchIntervalMs = 2_000L
+        )
+
+        // Bright room stays OFF
+        assertTrue(evaluator.shouldEvaluate(1_000L))
+        assertEquals(false, evaluator.updateFromLuma(180f, 1_000L))
+
+        // Mid-brightness stays OFF (above dark threshold)
+        assertEquals(false, evaluator.shouldEvaluate(1_200L))
+        assertTrue(evaluator.shouldEvaluate(1_450L))
+        assertEquals(false, evaluator.updateFromLuma(80f, 1_450L))
+
+        // Dark scene flips torch ON
+        assertEquals(true, evaluator.updateFromLuma(40f, 1_900L))
+
+        // Immediate bright bounce from torch within cooldown stays ON
+        assertEquals(true, evaluator.updateFromLuma(170f, 2_400L))
+
+        // Sustained bright scene after cooldown flips torch OFF
+        assertEquals(false, evaluator.updateFromLuma(170f, 4_000L))
+    }
+
+    @Test
+    fun inboxPaginationLoadsNextPageAndUpdatesHasMoreFlag() = runTest(testDispatcher) {
+        val fakeInbox = InMemoryMessageInboxStore()
+        for (i in 1..30) {
+            fakeInbox.saveCapturedMessage(
+                text = "Message $i",
+                glossSequence = "HELLO",
+                confidence = 0.92f,
+                signCount = 1,
+                timestampMs = i * 1_000L
+            )
+        }
+
+        runWithViewModel(clockProvider = { testScheduler.currentTime }, inboxStore = fakeInbox) { viewModel ->
+            runCurrent()
+            val firstPage = viewModel.uiState.value
+            assertEquals(25, firstPage.inboxMessages.size)
+            assertTrue(firstPage.hasMoreInboxMessages)
+
+            viewModel.loadMoreInboxMessages()
+            runCurrent()
+            val secondPage = viewModel.uiState.value
+            assertEquals(30, secondPage.inboxMessages.size)
+            assertEquals(false, secondPage.hasMoreInboxMessages)
         }
     }
 }

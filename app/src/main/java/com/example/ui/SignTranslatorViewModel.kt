@@ -55,6 +55,12 @@ data class ActiveSignBanner(
     val detectedAtMs: Long
 )
 
+enum class FlashMode {
+    OFF,
+    ON,
+    AUTO
+}
+
 data class SignTranslatorUiState(
     val activeSign: ActiveSignBanner? = null,
     val candidateSign: SignDefinition? = null,
@@ -63,7 +69,10 @@ data class SignTranslatorUiState(
     val lastConfidence: Float = 0f,
     val orbState: VoiceOrbState = VoiceOrbState.Listening,
     val isFrontCamera: Boolean = true,
+    val flashMode: FlashMode = FlashMode.OFF,
+    val hasFlashUnit: Boolean = false,
     val isFocusPeekActive: Boolean = false,
+    val isLifecycleActive: Boolean = true,
     val handsDetectedCount: Int = 0,
     val ephemeralToast: String? = null,
     val cameraUnavailable: Boolean = false,
@@ -85,7 +94,8 @@ data class SignTranslatorUiState(
     val liveCapturedGlosses: String = "",
     val isInboxOpen: Boolean = false,
     val inboxMessages: List<MessageEntity> = emptyList(),
-    val inboxConversations: List<ConversationEntity> = emptyList()
+    val inboxConversations: List<ConversationEntity> = emptyList(),
+    val hasMoreInboxMessages: Boolean = false
 )
 
 class SignTranslatorViewModel internal constructor(
@@ -187,18 +197,20 @@ class SignTranslatorViewModel internal constructor(
             }
         }
 
-        // Observe Room Message Inbox conversations and messages reactively
+        // Observe Room Message Inbox conversations and paginated messages reactively
         viewModelScope.launch(safeScopeHandler) {
             combine(
                 inboxStore.conversations,
-                inboxStore.messages
-            ) { conversations, messages ->
-                conversations to messages
-            }.collect { (conversations, messages) ->
+                inboxStore.messages,
+                inboxStore.totalMessageCount
+            ) { conversations, messages, totalCount ->
+                Triple(conversations, messages, messages.size < totalCount)
+            }.collect { (conversations, messages, hasMore) ->
                 _uiState.update {
                     it.copy(
                         inboxConversations = conversations,
-                        inboxMessages = messages
+                        inboxMessages = messages,
+                        hasMoreInboxMessages = hasMore
                     )
                 }
             }
@@ -244,7 +256,8 @@ class SignTranslatorViewModel internal constructor(
             }
             _lockInProgress.value = 0f
             _uiState.update { current ->
-                if (!current.isRecording &&
+                if (!current.isLifecycleActive &&
+                    !current.isRecording &&
                     current.handsDetectedCount == 0 &&
                     current.candidateSign == null &&
                     current.lockInProgress == 0f
@@ -252,6 +265,7 @@ class SignTranslatorViewModel internal constructor(
                     current
                 } else {
                     current.copy(
+                        isLifecycleActive = false,
                         isRecording = false,
                         elapsedSeconds = 0,
                         capturedSignCount = 0,
@@ -261,6 +275,10 @@ class SignTranslatorViewModel internal constructor(
                         lockInProgress = 0f
                     )
                 }
+            }
+        } else {
+            _uiState.update { current ->
+                if (current.isLifecycleActive) current else current.copy(isLifecycleActive = true)
             }
         }
     }
@@ -452,6 +470,10 @@ class SignTranslatorViewModel internal constructor(
         _uiState.update { it.copy(isInboxOpen = false) }
     }
 
+    fun loadMoreInboxMessages() {
+        inboxStore.loadNextPage()
+    }
+
     fun speakInboxMessage(text: String) {
         if (text.isNotBlank()) {
             speaker.replayImmediately(text)
@@ -503,6 +525,45 @@ class SignTranslatorViewModel internal constructor(
             )
         }
         showToast(if (nextFront) frontLabel else backLabel)
+    }
+
+    fun setHasFlashUnit(hasFlash: Boolean) {
+        _uiState.update { current ->
+            val nextMode = if (hasFlash) current.flashMode else FlashMode.OFF
+            if (current.hasFlashUnit == hasFlash && current.flashMode == nextMode) {
+                current
+            } else {
+                current.copy(
+                    hasFlashUnit = hasFlash,
+                    flashMode = nextMode
+                )
+            }
+        }
+    }
+
+    fun cycleFlashMode(
+        offLabel: String,
+        onLabel: String,
+        autoLabel: String,
+        unavailableLabel: String
+    ) {
+        val current = _uiState.value
+        if (!current.hasFlashUnit) {
+            showToast(unavailableLabel)
+            return
+        }
+        val nextMode = when (current.flashMode) {
+            FlashMode.OFF -> FlashMode.ON
+            FlashMode.ON -> FlashMode.AUTO
+            FlashMode.AUTO -> FlashMode.OFF
+        }
+        _uiState.update { it.copy(flashMode = nextMode) }
+        val label = when (nextMode) {
+            FlashMode.OFF -> offLabel
+            FlashMode.ON -> onLabel
+            FlashMode.AUTO -> autoLabel
+        }
+        showToast(label)
     }
 
     fun clearTranscript(clearedLabel: String) {

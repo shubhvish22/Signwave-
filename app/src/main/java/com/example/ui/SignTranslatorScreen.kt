@@ -34,12 +34,14 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -51,6 +53,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cameraswitch
+import androidx.compose.material.icons.rounded.FlashAuto
+import androidx.compose.material.icons.rounded.FlashOff
+import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -217,6 +222,10 @@ fun SignTranslatorScreen(
     val backCameraText = stringResource(R.string.camera_back_switched)
     val rearUnavailableText = stringResource(R.string.camera_rear_unavailable)
     val frontUnavailableText = stringResource(R.string.camera_front_unavailable)
+    val flashToastOff = stringResource(R.string.flash_toast_off)
+    val flashToastOn = stringResource(R.string.flash_toast_on)
+    val flashToastAuto = stringResource(R.string.flash_toast_auto)
+    val flashUnavailableText = stringResource(R.string.flash_unavailable_toast)
     val inboxClearedText = stringResource(R.string.inbox_cleared_toast)
 
     SignTranslatorContent(
@@ -228,6 +237,7 @@ fun SignTranslatorScreen(
         onAnalyzeFrame = viewModel::analyzeFrame,
         onFocusPeekChanged = viewModel::setFocusPeek,
         onCameraAvailabilityChanged = viewModel::setCameraUnavailable,
+        onFlashAvailabilityChanged = viewModel::setHasFlashUnit,
         onActualCameraFacing = { actualIsFront, fellBackFromRequested ->
             val fallbackNotice = if (fellBackFromRequested) {
                 if (actualIsFront) rearUnavailableText else frontUnavailableText
@@ -246,10 +256,19 @@ fun SignTranslatorScreen(
         onToggleCameraFacing = {
             viewModel.toggleCameraFacing(frontCameraText, backCameraText)
         },
+        onCycleFlashMode = {
+            viewModel.cycleFlashMode(
+                offLabel = flashToastOff,
+                onLabel = flashToastOn,
+                autoLabel = flashToastAuto,
+                unavailableLabel = flashUnavailableText
+            )
+        },
         onStartRecord = viewModel::startRecording,
         onStopRecord = viewModel::stopRecording,
         onOpenInbox = viewModel::openInbox,
         onCloseInbox = viewModel::closeInbox,
+        onLoadMoreInboxMessages = viewModel::loadMoreInboxMessages,
         onSpeakInboxMessage = viewModel::speakInboxMessage,
         onDeleteInboxMessage = viewModel::deleteInboxMessage,
         onClearInbox = { viewModel.clearInbox(inboxClearedText) },
@@ -318,14 +337,17 @@ fun SignTranslatorContent(
     onAnalyzeFrame: (ImageProxy) -> Unit = { it.close() },
     onFocusPeekChanged: (Boolean) -> Unit = {},
     onCameraAvailabilityChanged: (Boolean) -> Unit = {},
+    onFlashAvailabilityChanged: (Boolean) -> Unit = {},
     onActualCameraFacing: (actualIsFront: Boolean, fellBackFromRequested: Boolean) -> Unit = { _, _ -> },
     onTapCopy: (String) -> Unit = {},
     onSwipeClear: () -> Unit = {},
     onToggleCameraFacing: () -> Unit = {},
+    onCycleFlashMode: () -> Unit = {},
     onStartRecord: () -> Unit = {},
     onStopRecord: () -> Unit = {},
     onOpenInbox: () -> Unit = {},
     onCloseInbox: () -> Unit = {},
+    onLoadMoreInboxMessages: () -> Unit = {},
     onSpeakInboxMessage: (String) -> Unit = {},
     onDeleteInboxMessage: (Long) -> Unit = {},
     onClearInbox: () -> Unit = {},
@@ -428,7 +450,7 @@ fun SignTranslatorContent(
             return@Box
         }
 
-        // Layer 0: Crisp Live Camera Viewfinder (with optional privacy blur support)
+        // Layer 0: Crisp Live Camera Viewfinder (pauses when sheet open or lifecycle < STARTED)
         CameraBackdropLayer(
             isFrontCamera = uiState.isFrontCamera,
             isFocusPeekActive = uiState.isFocusPeekActive,
@@ -438,55 +460,38 @@ fun SignTranslatorContent(
             onFocusPeekChanged = onFocusPeekChanged,
             onCameraAvailabilityChanged = onCameraAvailabilityChanged,
             onActualCameraFacing = onActualCameraFacing,
+            flashMode = uiState.flashMode,
+            onFlashAvailabilityChanged = onFlashAvailabilityChanged,
             enableLiveCamera = enableLiveCamera,
             frostedPrivacyBlur = frostedPrivacyBlur,
-            isCameraPaused = uiState.isReplySheetOpen,
+            isCameraPaused = uiState.isReplySheetOpen || !uiState.isLifecycleActive,
             modifier = Modifier.fillMaxSize()
         )
 
-        // Layer 1 (Top Center): Active Recording Pill + Sign Capsule Popup + Hand-Tracking Pill
+        // Layer 1 (Top Center): Isolated HUD scope so 30fps tracking skips camera & bottom controls
         if (!isOverlaySheetOpen) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            TopHudLayer(
+                isRecording = uiState.isRecording,
+                elapsedSeconds = uiState.elapsedSeconds,
+                capturedSignCount = uiState.capturedSignCount,
+                liveCapturedGlosses = uiState.liveCapturedGlosses,
+                activeSign = uiState.activeSign,
+                showHandTrackingHud = showHandTrackingHud,
+                candidateGloss = uiState.candidateSign?.gloss,
+                lockInProgress = uiState.lockInProgress,
+                handsDetectedCount = uiState.handsDetectedCount,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
                     .padding(top = 18.dp, start = 16.dp, end = 16.dp)
-            ) {
-                AnimatedVisibility(
-                    visible = uiState.isRecording,
-                    enter = fadeIn(animationSpec = tween(durationMillis = 150)),
-                    exit = fadeOut(animationSpec = tween(durationMillis = 150))
-                ) {
-                    ActiveRecordingHudPill(
-                        elapsedSeconds = uiState.elapsedSeconds,
-                        capturedSignCount = uiState.capturedSignCount,
-                        liveCapturedGlosses = uiState.liveCapturedGlosses
-                    )
-                }
-
-                SignMeaningCapsule(activeSign = uiState.activeSign)
-
-                AnimatedVisibility(
-                    visible = showHandTrackingHud,
-                    enter = fadeIn(animationSpec = tween(durationMillis = 120)),
-                    exit = fadeOut(animationSpec = tween(durationMillis = 150))
-                ) {
-                    HandTrackingHudPill(
-                        candidateGloss = uiState.candidateSign?.gloss,
-                        lockInProgress = uiState.lockInProgress,
-                        handsDetectedCount = uiState.handsDetectedCount
-                    )
-                }
-            }
+            )
         }
 
-        // Ephemeral non-intrusive feedback chip (copy, clear, mute, camera flip)
+        // Ephemeral non-intrusive feedback chip (copy, clear, mute, camera flip, flash)
         AnimatedVisibility(
             visible = uiState.ephemeralToast != null,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(animationSpec = tween(durationMillis = 150)),
+            exit = fadeOut(animationSpec = tween(durationMillis = 180)),
             modifier = Modifier
                 .align(Alignment.Center)
                 .padding(horizontal = 24.dp)
@@ -526,12 +531,21 @@ fun SignTranslatorContent(
                     onSwipeClear = onSwipeClear
                 )
 
-                // Layer 3: Single Center Hold-to-Record Orb + Rear/Front Camera Pill
+                // Layer 3: Flash Pill + Center Hold-to-Record Orb + Rear/Front Camera Pill
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Spacer(modifier = Modifier.weight(1f))
+                    Box(
+                        contentAlignment = Alignment.CenterStart,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        FlashModeTogglePill(
+                            flashMode = uiState.flashMode,
+                            hasFlashUnit = uiState.hasFlashUnit,
+                            onToggle = onCycleFlashMode
+                        )
+                    }
 
                     AiVoiceOrb(
                         orbState = uiState.orbState,
@@ -566,6 +580,8 @@ fun SignTranslatorContent(
             InboxSheet(
                 visible = uiState.isInboxOpen,
                 messages = uiState.inboxMessages,
+                hasMoreMessages = uiState.hasMoreInboxMessages,
+                onLoadMoreMessages = onLoadMoreInboxMessages,
                 onSpeakMessage = onSpeakInboxMessage,
                 onCopyMessage = onTapCopy,
                 onDeleteMessage = onDeleteInboxMessage,
@@ -577,48 +593,100 @@ fun SignTranslatorContent(
 
         // Layer 4: Two-Way Upper ASL Stage + Speak/Type -> Sign Language Transcript Sheet
         if (uiState.isReplySheetOpen) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
                     .imePadding()
             ) {
-                AslSignStage(
-                    replyTokens = uiState.replyTokens,
-                    activePlaybackStep = uiState.activePlaybackStep,
-                    activePlaybackLetter = uiState.activePlaybackLetter,
-                    isPlayingSequence = uiState.isPlayingReplySequence,
-                    onSelectStep = onSelectReplyStep,
-                    onSelectLetter = onSelectReplyLetter,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .widthIn(max = 620.dp)
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                )
+                val maxReplySheetHeight = (maxHeight * 0.56f).coerceAtLeast(220.dp)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    AslSignStage(
+                        replyTokens = uiState.replyTokens,
+                        activePlaybackStep = uiState.activePlaybackStep,
+                        activePlaybackLetter = uiState.activePlaybackLetter,
+                        isPlayingSequence = uiState.isPlayingReplySequence,
+                        onSelectStep = onSelectReplyStep,
+                        onSelectLetter = onSelectReplyLetter,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .widthIn(max = 620.dp)
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                    )
 
-                SignReplySheet(
-                    visible = true,
-                    replyInputText = uiState.replyInputText,
-                    replySourceText = uiState.replySourceText,
-                    replyGlossSummary = uiState.replyGlossSummary,
-                    replyTokens = uiState.replyTokens,
-                    isListening = uiState.isListeningForReply,
-                    speechPartialText = uiState.speechPartialText,
-                    activePlaybackStep = uiState.activePlaybackStep,
-                    activePlaybackLetter = uiState.activePlaybackLetter,
-                    isPlayingSequence = uiState.isPlayingReplySequence,
-                    onInputChange = onReplyInputChange,
-                    onSubmitText = onSubmitReplyText,
-                    onToggleListening = onToggleReplyListening,
-                    onTogglePlayback = onToggleReplyPlayback,
-                    onSelectStep = onSelectReplyStep,
-                    onSelectLetter = onSelectReplyLetter,
-                    onClearTranscript = onClearReplyTranscript,
-                    onClose = onCloseReplySheet
-                )
+                    SignReplySheet(
+                        visible = true,
+                        replyInputText = uiState.replyInputText,
+                        replySourceText = uiState.replySourceText,
+                        replyGlossSummary = uiState.replyGlossSummary,
+                        replyTokens = uiState.replyTokens,
+                        isListening = uiState.isListeningForReply,
+                        speechPartialText = uiState.speechPartialText,
+                        activePlaybackStep = uiState.activePlaybackStep,
+                        activePlaybackLetter = uiState.activePlaybackLetter,
+                        isPlayingSequence = uiState.isPlayingReplySequence,
+                        onInputChange = onReplyInputChange,
+                        onSubmitText = onSubmitReplyText,
+                        onToggleListening = onToggleReplyListening,
+                        onTogglePlayback = onToggleReplyPlayback,
+                        onSelectStep = onSelectReplyStep,
+                        onSelectLetter = onSelectReplyLetter,
+                        onClearTranscript = onClearReplyTranscript,
+                        onClose = onCloseReplySheet,
+                        modifier = Modifier.heightIn(max = maxReplySheetHeight)
+                    )
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun TopHudLayer(
+    isRecording: Boolean,
+    elapsedSeconds: Int,
+    capturedSignCount: Int,
+    liveCapturedGlosses: String,
+    activeSign: ActiveSignBanner?,
+    showHandTrackingHud: Boolean,
+    candidateGloss: String?,
+    lockInProgress: Float,
+    handsDetectedCount: Int,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier
+    ) {
+        AnimatedVisibility(
+            visible = isRecording,
+            enter = fadeIn(animationSpec = tween(durationMillis = 150)),
+            exit = fadeOut(animationSpec = tween(durationMillis = 150))
+        ) {
+            ActiveRecordingHudPill(
+                elapsedSeconds = elapsedSeconds,
+                capturedSignCount = capturedSignCount,
+                liveCapturedGlosses = liveCapturedGlosses
+            )
+        }
+
+        SignMeaningCapsule(activeSign = activeSign)
+
+        AnimatedVisibility(
+            visible = showHandTrackingHud,
+            enter = fadeIn(animationSpec = tween(durationMillis = 150)),
+            exit = fadeOut(animationSpec = tween(durationMillis = 150))
+        ) {
+            HandTrackingHudPill(
+                candidateGloss = candidateGloss,
+                lockInProgress = lockInProgress,
+                handsDetectedCount = handsDetectedCount
+            )
         }
     }
 }
@@ -669,6 +737,94 @@ private fun CameraFacingTogglePill(
             imageVector = Icons.Rounded.Cameraswitch,
             contentDescription = null,
             tint = GlassTextPrimary,
+            modifier = Modifier.size(18.dp)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = GlassTextPrimary
+        )
+    }
+}
+
+@Composable
+private fun FlashModeTogglePill(
+    flashMode: FlashMode,
+    hasFlashUnit: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptics = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val activeMode = if (hasFlashUnit) flashMode else FlashMode.OFF
+
+    val label = stringResource(
+        when (activeMode) {
+            FlashMode.OFF -> R.string.flash_mode_off
+            FlashMode.ON -> R.string.flash_mode_on
+            FlashMode.AUTO -> R.string.flash_mode_auto
+        }
+    )
+    val cd = stringResource(
+        when {
+            !hasFlashUnit -> R.string.cd_flash_unavailable
+            activeMode == FlashMode.OFF -> R.string.cd_flash_mode_off
+            activeMode == FlashMode.ON -> R.string.cd_flash_mode_on
+            else -> R.string.cd_flash_mode_auto
+        }
+    )
+    val icon = when (activeMode) {
+        FlashMode.OFF -> Icons.Rounded.FlashOff
+        FlashMode.ON -> Icons.Rounded.FlashOn
+        FlashMode.AUTO -> Icons.Rounded.FlashAuto
+    }
+    val accentColor = when (activeMode) {
+        FlashMode.ON -> AuroraCyan
+        FlashMode.AUTO -> AuroraMint
+        FlashMode.OFF -> GlassTextSecondary.copy(alpha = if (hasFlashUnit) 0.55f else 0.35f)
+    }
+    val borderColor = when (activeMode) {
+        FlashMode.ON -> AuroraCyan.copy(alpha = 0.72f)
+        FlashMode.AUTO -> AuroraMint.copy(alpha = 0.65f)
+        FlashMode.OFF -> GlassCapsuleBorder
+    }
+    val contentAlpha = if (hasFlashUnit || activeMode != FlashMode.OFF) 1f else 0.65f
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clip(CircleShape)
+            .background(GlassBubbleBackdrop)
+            .background(GlassCapsuleFill)
+            .border(1.dp, borderColor, CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(color = AuroraCyan.copy(alpha = 0.28f)),
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onToggle()
+                }
+            )
+            .graphicsLayer { alpha = contentAlpha }
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("flash_mode_toggle_pill")
+            .semantics(mergeDescendants = true) {
+                contentDescription = cd
+                role = Role.Button
+            }
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(accentColor)
+        )
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (activeMode == FlashMode.OFF) GlassTextPrimary else accentColor,
             modifier = Modifier.size(18.dp)
         )
         Text(

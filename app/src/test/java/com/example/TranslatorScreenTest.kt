@@ -9,9 +9,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -26,6 +27,7 @@ import androidx.compose.ui.unit.width
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.SignDefinition
 import com.example.ui.ActiveSignBanner
+import com.example.ui.FlashMode
 import com.example.ui.SignTranslatorContent
 import com.example.ui.SignTranslatorUiState
 import com.example.ui.VoiceOrbState
@@ -42,7 +44,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], qualifiers = "w360dp-h760dp")
 class TranslatorScreenTest {
 
     @get:Rule
@@ -193,8 +195,12 @@ class TranslatorScreenTest {
         assertEquals(1, startCount)
         assertEquals(0, stopCount)
         composeTestRule.onNodeWithTag("recording_status_pill").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("ai_voice_orb")
-            .assertContentDescriptionContains("Recording", ignoreCase = true)
+        composeTestRule.onNodeWithTag("ai_voice_orb").assert(
+            SemanticsMatcher("ContentDescription contains Recording") { node ->
+                node.config.getOrNull(SemanticsProperties.ContentDescription)
+                    ?.any { it.contains("Recording", ignoreCase = true) } == true
+            }
+        )
 
         composeTestRule.onNodeWithTag("ai_voice_orb").performTouchInput { up() }
         composeTestRule.waitForIdle()
@@ -391,15 +397,24 @@ class TranslatorScreenTest {
     fun creatorCreditSectionDisplaysOnlyInInboxSheetAtBottomWithOptionalGithubLink() {
         var openedUrl: String? = null
         var uiState by mutableStateOf(SignTranslatorUiState(isInboxOpen = false))
+        var showStandaloneGithubCredit by mutableStateOf(false)
 
         composeTestRule.setContent {
             SignVoiceTheme {
                 Box(modifier = Modifier.width(360.dp).height(760.dp)) {
-                    SignTranslatorContent(
-                        uiState = uiState,
-                        hasCameraPermission = true,
-                        enableLiveCamera = false
-                    )
+                    if (showStandaloneGithubCredit) {
+                        CreatorCreditSection(
+                            versionName = "1.0",
+                            githubUrl = "https://github.com/example/signwave",
+                            onOpenUrl = { openedUrl = it }
+                        )
+                    } else {
+                        SignTranslatorContent(
+                            uiState = uiState,
+                            hasCameraPermission = true,
+                            enableLiveCamera = false
+                        )
+                    }
                 }
             }
         }
@@ -424,16 +439,7 @@ class TranslatorScreenTest {
         composeTestRule.onNodeWithTag("creator_github_chip").assertDoesNotExist()
 
         // Verify optional configured GitHub URL renders chip and opens safely on tap
-        composeTestRule.setContent {
-            SignVoiceTheme {
-                CreatorCreditSection(
-                    versionName = "1.0",
-                    githubUrl = "https://github.com/example/signwave",
-                    onOpenUrl = { openedUrl = it }
-                )
-            }
-        }
-
+        showStandaloneGithubCredit = true
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("creator_github_chip").assertIsDisplayed().performClick()
         assertEquals("https://github.com/example/signwave", openedUrl)
@@ -456,5 +462,56 @@ class TranslatorScreenTest {
         composeTestRule.onNodeWithTag("camera_permission_overlay").assertIsDisplayed()
         composeTestRule.onNodeWithTag("camera_permission_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("camera_backdrop").assertDoesNotExist()
+    }
+
+    @Test
+    fun flashModeTogglePillCyclesOffOnAutoStates() {
+        var uiState by mutableStateOf(
+            SignTranslatorUiState(
+                isFrontCamera = false,
+                hasFlashUnit = true,
+                flashMode = FlashMode.OFF
+            )
+        )
+
+        composeTestRule.setContent {
+            SignVoiceTheme {
+                Box(modifier = Modifier.width(360.dp).height(760.dp)) {
+                    SignTranslatorContent(
+                        uiState = uiState,
+                        hasCameraPermission = true,
+                        enableLiveCamera = false,
+                        onCycleFlashMode = {
+                            val next = when (uiState.flashMode) {
+                                FlashMode.OFF -> FlashMode.ON
+                                FlashMode.ON -> FlashMode.AUTO
+                                FlashMode.AUTO -> FlashMode.OFF
+                            }
+                            uiState = uiState.copy(flashMode = next)
+                        }
+                    )
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("flash_mode_toggle_pill")
+            .assertIsDisplayed()
+            .assertTextContains("Off")
+            .performClick()
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("flash_mode_toggle_pill")
+            .assertTextContains("On")
+            .performClick()
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("flash_mode_toggle_pill")
+            .assertTextContains("Auto")
+            .performClick()
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("flash_mode_toggle_pill")
+            .assertTextContains("Off")
     }
 }

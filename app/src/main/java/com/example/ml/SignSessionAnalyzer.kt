@@ -43,6 +43,7 @@ object SignSessionAnalyzer {
 
     const val DUPLICATE_COLLAPSE_WINDOW_MS = 1_500L
     const val EMPTY_CAPTURE_FALLBACK = "No clear signs were captured."
+    private const val MAX_EVENTS_PER_SESSION = 500
 
     private sealed interface MergedToken {
         data class WholeSign(
@@ -65,7 +66,12 @@ object SignSessionAnalyzer {
             )
         }
 
-        val sorted = capturedEvents.sortedBy { it.timestampMs }
+        val bounded = if (capturedEvents.size > MAX_EVENTS_PER_SESSION) {
+            capturedEvents.takeLast(MAX_EVENTS_PER_SESSION)
+        } else {
+            capturedEvents
+        }
+        val sorted = bounded.sortedBy { it.timestampMs }
         val deduplicated = collapseQuickDuplicates(sorted)
         if (deduplicated.isEmpty()) {
             return SignSessionAnalysisResult(
@@ -77,14 +83,23 @@ object SignSessionAnalyzer {
         }
 
         val mergedTokens = mergeFingerspellingTokens(deduplicated)
-        val glossSummary = mergedTokens.joinToString(separator = " • ") { token ->
+        val rawGlossSummary = mergedTokens.joinToString(separator = " • ") { token ->
             when (token) {
                 is MergedToken.WholeSign -> token.glossUpper
                 is MergedToken.FingerspelledWord -> token.text
             }
         }
-        val sentence = formatNaturalSentence(mergedTokens)
-        val avgConfidence = deduplicated.map { it.confidence }.average().toFloat().coerceIn(0f, 1f)
+        val glossSummary = com.example.security.InputSanitizer.sanitizePlainText(
+            rawGlossSummary,
+            com.example.security.InputSanitizer.MAX_GLOSS_LENGTH
+        )
+        val sentence = com.example.security.InputSanitizer.sanitizePlainText(
+            formatNaturalSentence(mergedTokens),
+            com.example.security.InputSanitizer.MAX_TRANSCRIPT_LENGTH
+        ).ifEmpty { EMPTY_CAPTURE_FALLBACK }
+        val avgConfidence = com.example.security.InputSanitizer.sanitizeConfidence(
+            deduplicated.map { it.confidence }.average().toFloat()
+        )
 
         return SignSessionAnalysisResult(
             sentence = sentence,
@@ -97,19 +112,37 @@ object SignSessionAnalyzer {
     private fun collapseQuickDuplicates(events: List<CapturedSignEvent>): List<CapturedSignEvent> {
         val result = ArrayList<CapturedSignEvent>(events.size)
         for (event in events) {
-            val cleanGloss = event.gloss.trim()
+            val cleanGloss = com.example.security.InputSanitizer.sanitizePlainText(
+                event.gloss,
+                com.example.security.InputSanitizer.MAX_DICTIONARY_LABEL_LENGTH
+            )
             if (cleanGloss.isEmpty()) continue
+            val cleanConfidence = com.example.security.InputSanitizer.sanitizeConfidence(event.confidence)
+            val cleanPhrase = com.example.security.InputSanitizer.sanitizePlainText(
+                event.spokenPhrase,
+                com.example.security.InputSanitizer.MAX_DICTIONARY_LABEL_LENGTH
+            ).ifEmpty { cleanGloss }
 
             val previous = result.lastOrNull()
             if (previous != null &&
                 previous.gloss.equals(cleanGloss, ignoreCase = true) &&
                 (event.timestampMs - previous.timestampMs) <= DUPLICATE_COLLAPSE_WINDOW_MS
             ) {
-                if (event.confidence > previous.confidence) {
-                    result[result.lastIndex] = event.copy(gloss = cleanGloss)
+                if (cleanConfidence > previous.confidence) {
+                    result[result.lastIndex] = event.copy(
+                        gloss = cleanGloss,
+                        spokenPhrase = cleanPhrase,
+                        confidence = cleanConfidence
+                    )
                 }
             } else {
-                result.add(event.copy(gloss = cleanGloss))
+                result.add(
+                    event.copy(
+                        gloss = cleanGloss,
+                        spokenPhrase = cleanPhrase,
+                        confidence = cleanConfidence
+                    )
+                )
             }
         }
         return result

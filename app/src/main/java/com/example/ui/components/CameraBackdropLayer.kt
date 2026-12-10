@@ -1,9 +1,12 @@
 package com.example.ui.components
 
 import android.content.Context
+import android.graphics.ImageFormat
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import android.util.Size
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
@@ -34,8 +37,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
@@ -57,7 +62,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.ui.FlashMode
 import com.example.ui.theme.AuroraCyan
 import com.example.ui.theme.AuroraIndigo
 import com.example.ui.theme.GlassCapsuleBorder
@@ -71,6 +78,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.concurrent.Executor
@@ -96,6 +104,8 @@ fun CameraBackdropLayer(
     onFocusPeekChanged: (Boolean) -> Unit,
     onCameraAvailabilityChanged: (Boolean) -> Unit,
     onActualCameraFacing: (actualIsFront: Boolean, fellBackFromRequested: Boolean) -> Unit = { _, _ -> },
+    flashMode: FlashMode = FlashMode.OFF,
+    onFlashAvailabilityChanged: (Boolean) -> Unit = {},
     enableLiveCamera: Boolean = true,
     frostedPrivacyBlur: Boolean = false,
     isCameraPaused: Boolean = false,
@@ -109,6 +119,13 @@ fun CameraBackdropLayer(
     val currentOnFocusPeekChanged by rememberUpdatedState(onFocusPeekChanged)
     val currentOnCameraAvailabilityChanged by rememberUpdatedState(onCameraAvailabilityChanged)
     val currentOnActualCameraFacing by rememberUpdatedState(onActualCameraFacing)
+    val currentFlashMode by rememberUpdatedState(flashMode)
+    val currentOnFlashAvailabilityChanged by rememberUpdatedState(onFlashAvailabilityChanged)
+
+    var boundCamera by remember { mutableStateOf<Camera?>(null) }
+    val autoFlashEvaluator = remember { AutoFlashEvaluator() }
+    val autoFlashNeededFlow = remember { MutableStateFlow(false) }
+    val autoFlashNeeded by autoFlashNeededFlow.collectAsStateWithLifecycle()
 
     val previewView = remember {
         PreviewView(context).apply {
@@ -141,8 +158,30 @@ fun CameraBackdropLayer(
         label = "camera_vignette_alpha"
     )
 
+    LaunchedEffect(flashMode, isCameraPaused, isFrontCamera) {
+        if (flashMode != FlashMode.AUTO || isCameraPaused) {
+            autoFlashEvaluator.reset()
+            autoFlashNeededFlow.value = false
+        }
+    }
+
+    LaunchedEffect(boundCamera, flashMode, autoFlashNeeded, isCameraPaused, enableLiveCamera) {
+        val camera = boundCamera ?: return@LaunchedEffect
+        val hasFlash = runCatching { camera.cameraInfo.hasFlashUnit() }.getOrDefault(false)
+        val shouldEnableTorch = enableLiveCamera && !isCameraPaused && hasFlash && when (flashMode) {
+            FlashMode.OFF -> false
+            FlashMode.ON -> true
+            FlashMode.AUTO -> autoFlashNeeded
+        }
+        runCatching { camera.cameraControl.enableTorch(shouldEnableTorch) }
+    }
+
     LaunchedEffect(isFrontCamera, lifecycleOwner, enableLiveCamera, isCameraPaused) {
-        if (!enableLiveCamera || isCameraPaused) return@LaunchedEffect
+        if (!enableLiveCamera || isCameraPaused) {
+            runCatching { boundCamera?.cameraControl?.enableTorch(false) }
+            boundCamera = null
+            return@LaunchedEffect
+        }
         var boundProvider: ProcessCameraProvider? = null
         var boundPreview: Preview? = null
         var boundAnalysis: ImageAnalysis? = null
@@ -157,6 +196,7 @@ fun CameraBackdropLayer(
             val resolved = resolveCameraSelection(cameraProvider, preferFront = isFrontCamera)
             if (resolved == null) {
                 currentOnCameraAvailabilityChanged(true)
+                currentOnFlashAvailabilityChanged(false)
                 awaitCancellation()
             } else {
                 val (activeSelector, actualIsFront, fellBackFromRequested) = resolved
@@ -164,7 +204,7 @@ fun CameraBackdropLayer(
                     .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
                     .setResolutionStrategy(
                         ResolutionStrategy(
-                            Size(320, 240),
+                            Size(640, 480),
                             ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
                         )
                     )
@@ -189,12 +229,24 @@ fun CameraBackdropLayer(
                                 .build()
                                 .also { analysis ->
                                     analysis.setAnalyzer(analysisExecutor) { imageProxy ->
+                                        if (currentFlashMode == FlashMode.AUTO &&
+                                            boundCamera?.cameraInfo?.hasFlashUnit() == true
+                                        ) {
+                                            val nowMs = SystemClock.uptimeMillis()
+                                            if (autoFlashEvaluator.shouldEvaluate(nowMs)) {
+                                                val luma = estimateFrameLuma(imageProxy)
+                                                if (luma != null) {
+                                                    autoFlashNeededFlow.value =
+                                                        autoFlashEvaluator.updateFromLuma(luma, nowMs)
+                                                }
+                                            }
+                                        }
                                         currentOnAnalyzeFrame(imageProxy)
                                     }
                                 }
 
                             cameraProvider.unbindAll()
-                            cameraProvider.bindToLifecycle(
+                            val camera = cameraProvider.bindToLifecycle(
                                 lifecycleOwner,
                                 activeSelector,
                                 preview,
@@ -205,6 +257,7 @@ fun CameraBackdropLayer(
                             boundProvider = cameraProvider
                             boundPreview = preview
                             boundAnalysis = imageAnalysis
+                            boundCamera = camera
                             boundSuccess = true
                             break
                         } catch (ce: CancellationException) {
@@ -228,10 +281,11 @@ fun CameraBackdropLayer(
                     try {
                         val preview = Preview.Builder().build()
                         cameraProvider.unbindAll()
-                        cameraProvider.bindToLifecycle(lifecycleOwner, activeSelector, preview)
+                        val camera = cameraProvider.bindToLifecycle(lifecycleOwner, activeSelector, preview)
                         preview.surfaceProvider = previewView.surfaceProvider
                         boundProvider = cameraProvider
                         boundPreview = preview
+                        boundCamera = camera
                         boundSuccess = true
                     } catch (ce: CancellationException) {
                         throw ce
@@ -241,11 +295,16 @@ fun CameraBackdropLayer(
                 }
 
                 if (boundSuccess) {
+                    val hasFlash = runCatching {
+                        boundCamera?.cameraInfo?.hasFlashUnit() == true
+                    }.getOrDefault(false)
+                    currentOnFlashAvailabilityChanged(hasFlash)
                     currentOnCameraAvailabilityChanged(false)
                     currentOnActualCameraFacing(actualIsFront, fellBackFromRequested)
                     awaitCancellation()
                 } else {
                     Log.e("CameraBackdropLayer", "CameraX bind unavailable after retries", lastError)
+                    currentOnFlashAvailabilityChanged(false)
                     currentOnCameraAvailabilityChanged(true)
                     awaitCancellation()
                 }
@@ -254,8 +313,11 @@ fun CameraBackdropLayer(
             throw ce
         } catch (t: Throwable) {
             Log.w("CameraBackdropLayer", "CameraProvider initialization failed", t)
+            currentOnFlashAvailabilityChanged(false)
             currentOnCameraAvailabilityChanged(true)
         } finally {
+            runCatching { boundCamera?.cameraControl?.enableTorch(false) }
+            boundCamera = null
             runCatching { boundAnalysis?.clearAnalyzer() }
             runCatching { boundPreview?.surfaceProvider = null }
             runCatching { boundProvider?.unbindAll() }
@@ -488,4 +550,94 @@ private fun AmbientFallbackBackdrop(modifier: Modifier = Modifier) {
     }
 }
 
+internal class AutoFlashEvaluator(
+    private val darkThreshold: Float = AUTO_FLASH_DARK_LUMA_THRESHOLD,
+    private val brightThreshold: Float = AUTO_FLASH_BRIGHT_LUMA_THRESHOLD,
+    private val sampleIntervalMs: Long = AUTO_FLASH_SAMPLE_INTERVAL_MS,
+    private val minSwitchIntervalMs: Long = AUTO_FLASH_SWITCH_COOLDOWN_MS
+) {
+    var isTorchNeeded: Boolean = false
+        private set
+
+    private var lastCheckMs: Long = Long.MIN_VALUE
+    private var lastSwitchMs: Long = Long.MIN_VALUE
+
+    fun reset() {
+        isTorchNeeded = false
+        lastCheckMs = Long.MIN_VALUE
+        lastSwitchMs = Long.MIN_VALUE
+    }
+
+    fun shouldEvaluate(nowMs: Long): Boolean {
+        return lastCheckMs == Long.MIN_VALUE || (nowMs - lastCheckMs) >= sampleIntervalMs
+    }
+
+    fun updateFromLuma(luma: Float, nowMs: Long): Boolean {
+        lastCheckMs = nowMs
+        val canSwitch = lastSwitchMs == Long.MIN_VALUE || (nowMs - lastSwitchMs) >= minSwitchIntervalMs
+        if (!canSwitch) return isTorchNeeded
+
+        if (!isTorchNeeded && luma <= darkThreshold) {
+            isTorchNeeded = true
+            lastSwitchMs = nowMs
+        } else if (isTorchNeeded && luma >= brightThreshold) {
+            isTorchNeeded = false
+            lastSwitchMs = nowMs
+        }
+        return isTorchNeeded
+    }
+}
+
+internal fun estimateFrameLuma(imageProxy: ImageProxy): Float? = runCatching {
+    val width = imageProxy.width
+    val height = imageProxy.height
+    if (width <= 0 || height <= 0 || imageProxy.planes.isEmpty()) return@runCatching null
+
+    val stepX = maxOf(1, width / 16)
+    val stepY = maxOf(1, height / 16)
+    val plane = imageProxy.planes[0]
+    val buffer = plane.buffer
+    val rowStride = plane.rowStride
+    val pixelStride = plane.pixelStride
+    val limit = buffer.limit()
+
+    var sum = 0.0
+    var count = 0
+
+    if (imageProxy.format == ImageFormat.YUV_420_888 || pixelStride < 3) {
+        val safePixelStride = pixelStride.coerceAtLeast(1)
+        for (y in 0 until height step stepY) {
+            val rowOffset = y * rowStride
+            for (x in 0 until width step stepX) {
+                val idx = rowOffset + x * safePixelStride
+                if (idx in 0 until limit) {
+                    sum += (buffer.get(idx).toInt() and 0xFF)
+                    count++
+                }
+            }
+        }
+    } else {
+        val safePixelStride = pixelStride.coerceAtLeast(4)
+        for (y in 0 until height step stepY) {
+            val rowOffset = y * rowStride
+            for (x in 0 until width step stepX) {
+                val idx = rowOffset + x * safePixelStride
+                if (idx >= 0 && idx + 2 < limit) {
+                    val r = buffer.get(idx).toInt() and 0xFF
+                    val g = buffer.get(idx + 1).toInt() and 0xFF
+                    val b = buffer.get(idx + 2).toInt() and 0xFF
+                    sum += (0.299 * r + 0.587 * g + 0.114 * b)
+                    count++
+                }
+            }
+        }
+    }
+
+    if (count == 0) null else (sum / count).toFloat()
+}.getOrNull()
+
 private const val FOCUS_PEEK_HOLD_MS = 260L
+private const val AUTO_FLASH_DARK_LUMA_THRESHOLD = 55f
+private const val AUTO_FLASH_BRIGHT_LUMA_THRESHOLD = 155f
+private const val AUTO_FLASH_SAMPLE_INTERVAL_MS = 400L
+private const val AUTO_FLASH_SWITCH_COOLDOWN_MS = 2_000L

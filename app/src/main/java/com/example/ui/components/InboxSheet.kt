@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -37,7 +38,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -77,8 +84,28 @@ fun InboxSheet(
     onDeleteMessage: (Long) -> Unit,
     onClearInbox: () -> Unit,
     onClose: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    hasMoreMessages: Boolean = false,
+    onLoadMoreMessages: () -> Unit = {}
 ) {
+    val listState = rememberLazyListState()
+    val currentHasMore by rememberUpdatedState(hasMoreMessages)
+    val currentOnLoadMore by rememberUpdatedState(onLoadMoreMessages)
+
+    LaunchedEffect(visible, listState) {
+        if (!visible) return@LaunchedEffect
+        snapshotFlow {
+            val layoutInfo = listState.layoutInfo
+            val totalItems = layoutInfo.totalItemsCount
+            val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            currentHasMore && totalItems > 0 && lastVisible >= totalItems - 2
+        }
+            .distinctUntilChanged()
+            .filter { it }
+            .collect {
+                currentOnLoadMore()
+            }
+    }
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn() + slideInVertically(initialOffsetY = { it / 2 }),
@@ -190,6 +217,7 @@ fun InboxSheet(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 LazyColumn(
+                    state = listState,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(bottom = 8.dp),
                     modifier = Modifier

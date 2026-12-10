@@ -8,7 +8,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [ConversationEntity::class, MessageEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class SignWaveDatabase : RoomDatabase() {
@@ -16,7 +16,7 @@ abstract class SignWaveDatabase : RoomDatabase() {
 
     fun runIncrementalVacuum() {
         runCatching {
-            openHelper.writableDatabase.query("PRAGMA incremental_vacuum(16)").close()
+            openHelper.writableDatabase.query("PRAGMA incremental_vacuum(32)").close()
         }
     }
 

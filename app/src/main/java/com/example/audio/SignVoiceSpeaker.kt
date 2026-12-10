@@ -155,12 +155,7 @@ class SignVoiceSpeaker internal constructor(
                 return
             }
 
-            runCatching {
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build()
-            }.getOrNull()?.let { attrs ->
+            speechAudioAttributes?.let { attrs ->
                 engine.setAudioAttributes(attrs)
             }
             engine.setSpeechRate(1.15f)
@@ -206,7 +201,8 @@ class SignVoiceSpeaker internal constructor(
         if (clean.isEmpty()) return
         synchronized(engineLock) {
             if (isClosed.get() || _isMuted.value || !_isReady.value) return
-            val utteranceId = "sign_${utteranceCounter.incrementAndGet()}"
+            val slot = (utteranceCounter.getAndIncrement() % UTTERANCE_POOL_SIZE).toInt()
+            val utteranceId = SIGN_UTTERANCE_IDS[slot]
             runCatching {
                 val result = tts?.speak(clean, TextToSpeech.QUEUE_ADD, null, utteranceId)
                 if (result == TextToSpeech.ERROR) {
@@ -224,7 +220,8 @@ class SignVoiceSpeaker internal constructor(
         if (clean.isEmpty()) return
         synchronized(engineLock) {
             if (isClosed.get() || _isMuted.value || !_isReady.value) return
-            val utteranceId = "replay_${utteranceCounter.incrementAndGet()}"
+            val slot = (utteranceCounter.getAndIncrement() % UTTERANCE_POOL_SIZE).toInt()
+            val utteranceId = REPLAY_UTTERANCE_IDS[slot]
             runCatching {
                 val result = tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
                 if (result == TextToSpeech.ERROR) {
@@ -280,5 +277,16 @@ class SignVoiceSpeaker internal constructor(
 
     companion object {
         private const val TAG = "SignVoiceSpeaker"
+        private const val UTTERANCE_POOL_SIZE = 32
+        private val SIGN_UTTERANCE_IDS = Array(UTTERANCE_POOL_SIZE) { "sign_$it" }
+        private val REPLAY_UTTERANCE_IDS = Array(UTTERANCE_POOL_SIZE) { "replay_$it" }
+        private val speechAudioAttributes: AudioAttributes? by lazy {
+            runCatching {
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            }.getOrNull()
+        }
     }
 }

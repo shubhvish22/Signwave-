@@ -20,12 +20,45 @@ class TemporalStabilityFilter(
     private val cooldownMs: Long = DEFAULT_COOLDOWN_MS,
     private val nullGraceFrames: Int = DEFAULT_NULL_GRACE_FRAMES
 ) {
+    private val ringCapacity = dynamicWindowFrames.coerceAtLeast(1)
     private var consecutiveSignId: String? = null
     private var consecutiveCount: Int = 0
     private var missedNullCount: Int = 0
-    private val dynamicBuffer = ArrayDeque<RawSignPrediction>(dynamicWindowFrames)
+    private val dynamicSignIds = arrayOfNulls<String>(ringCapacity)
+    private val dynamicConfidences = FloatArray(ringCapacity)
+    private var dynamicHead: Int = 0
+    private var dynamicSize: Int = 0
     private var lastCommittedSignId: String? = null
     private var lastCommittedTimestampMs: Long = 0L
+
+    private fun clearDynamicRing() {
+        dynamicSignIds.fill(null)
+        dynamicHead = 0
+        dynamicSize = 0
+    }
+
+    private fun dropOldestDynamic() {
+        if (dynamicSize <= 0) return
+        dynamicSignIds[dynamicHead] = null
+        dynamicHead = (dynamicHead + 1) % ringCapacity
+        dynamicSize--
+    }
+
+    private fun appendDynamic(signId: String, confidence: Float) {
+        if (dynamicSize >= ringCapacity) {
+            dropOldestDynamic()
+        }
+        val tail = (dynamicHead + dynamicSize) % ringCapacity
+        dynamicSignIds[tail] = signId
+        dynamicConfidences[tail] = confidence
+        dynamicSize++
+    }
+
+    private fun lastDynamicSignId(): String? {
+        if (dynamicSize <= 0) return null
+        val tail = (dynamicHead + dynamicSize - 1) % ringCapacity
+        return dynamicSignIds[tail]
+    }
 
     fun process(prediction: RawSignPrediction?, timestampMs: Long): StabilityUpdate {
         if (prediction == null) {
@@ -38,9 +71,15 @@ class TemporalStabilityFilter(
                     committedPrediction = null
                 )
             }
-            if (missedNullCount <= nullGraceFrames && dynamicBuffer.isNotEmpty()) {
-                val recentSignId = dynamicBuffer.last().signId
-                val matchingCount = dynamicBuffer.count { it.signId == recentSignId }
+            val recentSignId = if (missedNullCount <= nullGraceFrames) lastDynamicSignId() else null
+            if (recentSignId != null) {
+                var matchingCount = 0
+                for (i in 0 until dynamicSize) {
+                    val idx = (dynamicHead + i) % ringCapacity
+                    if (dynamicSignIds[idx] == recentSignId) {
+                        matchingCount++
+                    }
+                }
                 val requiredCount = (dynamicWindowFrames * dynamicConsensusRatio).toInt().coerceAtLeast(1)
                 val preservedProgress = (matchingCount.toFloat() / requiredCount.toFloat()).coerceIn(0f, 1f)
                 return StabilityUpdate(
@@ -51,9 +90,7 @@ class TemporalStabilityFilter(
             }
             consecutiveSignId = null
             consecutiveCount = 0
-            if (dynamicBuffer.isNotEmpty()) {
-                dynamicBuffer.removeFirst()
-            }
+            dropOldestDynamic()
             return StabilityUpdate(candidateSignId = null, lockInProgress = 0f, committedPrediction = null)
         }
 
@@ -62,16 +99,14 @@ class TemporalStabilityFilter(
         if (prediction.confidence < confidenceThreshold) {
             consecutiveSignId = null
             consecutiveCount = 0
-            if (dynamicBuffer.isNotEmpty()) {
-                dynamicBuffer.removeFirst()
-            }
+            dropOldestDynamic()
             return StabilityUpdate(candidateSignId = null, lockInProgress = 0f, committedPrediction = null)
         }
 
         if (isInCooldown(prediction.signId, timestampMs)) {
             consecutiveSignId = null
             consecutiveCount = 0
-            dynamicBuffer.clear()
+            clearDynamicRing()
             return StabilityUpdate(
                 candidateSignId = prediction.signId,
                 lockInProgress = 0f,
@@ -79,37 +114,38 @@ class TemporalStabilityFilter(
             )
         }
 
-        // Dynamic sign consensus across sliding sequence window
+        // Dynamic sign consensus across sliding sequence ring buffer
         if (prediction.isDynamic) {
             consecutiveSignId = null
             consecutiveCount = 0
 
-            if (dynamicBuffer.size >= dynamicWindowFrames) {
-                dynamicBuffer.removeFirst()
-            }
-            dynamicBuffer.addLast(prediction)
+            appendDynamic(prediction.signId, prediction.confidence)
 
             var matchingCount = 0
             var confidenceSum = 0f
-            for (i in 0 until dynamicBuffer.size) {
-                val item = dynamicBuffer[i]
-                if (item.signId == prediction.signId) {
+            for (i in 0 until dynamicSize) {
+                val idx = (dynamicHead + i) % ringCapacity
+                if (dynamicSignIds[idx] == prediction.signId) {
                     matchingCount++
-                    confidenceSum += item.confidence
+                    confidenceSum += dynamicConfidences[idx]
                 }
             }
             val requiredCount = (dynamicWindowFrames * dynamicConsensusRatio).toInt().coerceAtLeast(1)
             val progress = (matchingCount.toFloat() / requiredCount.toFloat()).coerceIn(0f, 1f)
 
-            if (dynamicBuffer.size >= requiredCount && matchingCount >= requiredCount) {
+            if (dynamicSize >= requiredCount && matchingCount >= requiredCount) {
                 val avgConfidence = (confidenceSum / matchingCount.toFloat()).coerceIn(0f, 1f)
                 lastCommittedSignId = prediction.signId
                 lastCommittedTimestampMs = timestampMs
-                dynamicBuffer.clear()
+                clearDynamicRing()
                 return StabilityUpdate(
                     candidateSignId = prediction.signId,
                     lockInProgress = 1f,
-                    committedPrediction = prediction.copy(confidence = avgConfidence)
+                    committedPrediction = RawSignPrediction(
+                        signId = prediction.signId,
+                        confidence = avgConfidence,
+                        isDynamic = true
+                    )
                 )
             }
 
@@ -121,7 +157,7 @@ class TemporalStabilityFilter(
         }
 
         // Static sign: strict N consecutive agreeing frames
-        dynamicBuffer.clear()
+        clearDynamicRing()
         if (prediction.signId == consecutiveSignId) {
             consecutiveCount++
         } else {
@@ -156,7 +192,7 @@ class TemporalStabilityFilter(
         consecutiveSignId = null
         consecutiveCount = 0
         missedNullCount = 0
-        dynamicBuffer.clear()
+        clearDynamicRing()
         lastCommittedSignId = null
         lastCommittedTimestampMs = 0L
     }

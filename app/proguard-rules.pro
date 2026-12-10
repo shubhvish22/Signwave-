@@ -31,8 +31,12 @@
 -keep class com.example.data.local.** { *; }
 -dontwarn androidx.room.paging.**
 
-# MediaPipe & LiteRT native JNI hooks
--keep class com.google.mediapipe.** { *; }
+# MediaPipe (scoped to Hand Landmarker) & LiteRT native JNI hooks
+-keep class com.google.mediapipe.framework.** { *; }
+-keep class com.google.mediapipe.tasks.core.** { *; }
+-keep class com.google.mediapipe.tasks.vision.core.** { *; }
+-keep class com.google.mediapipe.tasks.vision.handlandmarker.** { *; }
+-keep class com.google.protobuf.** { *; }
 -keep class com.google.ai.edge.litert.** { *; }
 -dontwarn com.google.mediapipe.**
 -dontwarn com.google.ai.edge.litert.**

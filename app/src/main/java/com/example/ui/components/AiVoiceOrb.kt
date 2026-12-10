@@ -49,6 +49,28 @@ import com.example.ui.theme.MutedSlateRing
 private val RecordingCrimsonBright = Color(0xFFEF4444)
 private val RecordingCrimsonDeep = Color(0xFFDC2626)
 
+private val RecordingHaloColors = listOf(
+    RecordingCrimsonBright.copy(alpha = 0.58f),
+    RecordingCrimsonDeep.copy(alpha = 0.24f),
+    Color.Transparent
+)
+private val MutedHaloColors = listOf(MutedSlateRing.copy(alpha = 0.22f), Color.Transparent)
+private val SpeakingHaloColors = listOf(
+    AuroraCyan.copy(alpha = 0.52f),
+    AuroraIndigo.copy(alpha = 0.24f),
+    Color.Transparent
+)
+private val IdleHaloColors = listOf(
+    AuroraCyan.copy(alpha = 0.34f),
+    AuroraIndigo.copy(alpha = 0.14f),
+    Color.Transparent
+)
+private val RecordingCoreColors = listOf(Color(0xFFFCA5A5), RecordingCrimsonBright, RecordingCrimsonDeep)
+private val MutedCoreColors = listOf(MutedSlateCore, Color(0xFF334155))
+private val SpeakingCoreColors = listOf(AuroraMint, AuroraCyan, AuroraIndigo, AuroraViolet)
+private val IdleCoreColors = listOf(Color(0xFF99F6E4), AuroraCyan, AuroraIndigo)
+private val LockSweepColors = listOf(AuroraCyan, AuroraMint, AuroraIndigo, AuroraCyan)
+
 /**
  * Layer 3 (Bottom Center): Single Hold-to-Record & AI Voice Orb (76.dp core).
  * - Idle / Listening: Calm breathing glow (1.0f -> 1.05f) ready to hold & record
@@ -68,47 +90,70 @@ fun AiVoiceOrb(
     val haptics = LocalHapticFeedback.current
     val currentOnStartRecord by rememberUpdatedState(onStartRecord)
     val currentOnStopRecord by rememberUpdatedState(onStopRecord)
-    val infiniteTransition = rememberInfiniteTransition(label = "voice_orb_motion")
 
-    val idlePulse by infiniteTransition.animateFloat(
-        initialValue = 1.0f,
-        targetValue = 1.05f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "orb_idle_pulse"
-    )
+    val isMuted = orbState is VoiceOrbState.Muted && !isRecording
+    val isActiveSpeaking = orbState is VoiceOrbState.Speaking && !isRecording
+    val isIdleListening = orbState is VoiceOrbState.Listening && !isRecording
 
-    val recordingPulse by infiniteTransition.animateFloat(
-        initialValue = 1.06f,
-        targetValue = 1.18f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 520, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "orb_recording_pulse"
-    )
+    val idlePulse = if (isIdleListening) {
+        val transition = rememberInfiniteTransition(label = "voice_orb_idle")
+        transition.animateFloat(
+            initialValue = 1.0f,
+            targetValue = 1.05f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "orb_idle_pulse"
+        ).value
+    } else {
+        1.0f
+    }
 
-    val speakingPulse by infiniteTransition.animateFloat(
-        initialValue = 1.0f,
-        targetValue = 1.26f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 450, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "orb_speaking_pulse"
-    )
+    val recordingPulse = if (isRecording) {
+        val transition = rememberInfiniteTransition(label = "voice_orb_rec")
+        transition.animateFloat(
+            initialValue = 1.06f,
+            targetValue = 1.18f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "orb_recording_pulse"
+        ).value
+    } else {
+        1.06f
+    }
 
-    val speakingWavePhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "orb_speaking_wave"
-    )
+    val speakingPulse = if (isActiveSpeaking) {
+        val transition = rememberInfiniteTransition(label = "voice_orb_speak")
+        transition.animateFloat(
+            initialValue = 1.0f,
+            targetValue = 1.26f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 450, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "orb_speaking_pulse"
+        ).value
+    } else {
+        1.0f
+    }
+
+    val speakingWavePhase = if (isRecording || isActiveSpeaking) {
+        val transition = rememberInfiniteTransition(label = "voice_orb_wave")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 900, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "orb_speaking_wave"
+        ).value
+    } else {
+        0f
+    }
 
     val targetLockProgress = (orbState as? VoiceOrbState.Detecting)?.progress ?: 0f
     val lockInProgress by animateFloatAsState(
@@ -175,7 +220,6 @@ fun AiVoiceOrb(
             }
 
             val scaledRadius = baseOrbRadius * scale
-            val isMuted = orbState is VoiceOrbState.Muted && !isRecording
 
             // 1. Expanding recording / speaking halo ring
             if (isRecording) {
@@ -201,22 +245,10 @@ fun AiVoiceOrb(
             // 2. Soft outer radial halo
             val haloRadius = scaledRadius * 1.48f
             val haloColors = when {
-                isRecording -> listOf(
-                    RecordingCrimsonBright.copy(alpha = 0.58f),
-                    RecordingCrimsonDeep.copy(alpha = 0.24f),
-                    Color.Transparent
-                )
-                isMuted -> listOf(MutedSlateRing.copy(alpha = 0.22f), Color.Transparent)
-                orbState is VoiceOrbState.Speaking -> listOf(
-                    AuroraCyan.copy(alpha = 0.52f),
-                    AuroraIndigo.copy(alpha = 0.24f),
-                    Color.Transparent
-                )
-                else -> listOf(
-                    AuroraCyan.copy(alpha = 0.34f),
-                    AuroraIndigo.copy(alpha = 0.14f),
-                    Color.Transparent
-                )
+                isRecording -> RecordingHaloColors
+                isMuted -> MutedHaloColors
+                orbState is VoiceOrbState.Speaking -> SpeakingHaloColors
+                else -> IdleHaloColors
             }
 
             drawCircle(
@@ -232,26 +264,22 @@ fun AiVoiceOrb(
             // 3. Inner luminous gradient core
             val coreBrush = when {
                 isRecording -> Brush.radialGradient(
-                    colors = listOf(Color(0xFFFCA5A5), RecordingCrimsonBright, RecordingCrimsonDeep),
+                    colors = RecordingCoreColors,
                     center = Offset(center.x - scaledRadius * 0.22f, center.y - scaledRadius * 0.22f),
                     radius = scaledRadius * 1.35f
                 )
                 isMuted -> Brush.linearGradient(
-                    colors = listOf(MutedSlateCore, Color(0xFF334155)),
+                    colors = MutedCoreColors,
                     start = Offset(center.x - scaledRadius, center.y - scaledRadius),
                     end = Offset(center.x + scaledRadius, center.y + scaledRadius)
                 )
                 orbState is VoiceOrbState.Speaking -> Brush.radialGradient(
-                    colors = listOf(AuroraMint, AuroraCyan, AuroraIndigo, AuroraViolet),
+                    colors = SpeakingCoreColors,
                     center = Offset(center.x - scaledRadius * 0.22f, center.y - scaledRadius * 0.22f),
                     radius = scaledRadius * 1.4f
                 )
                 else -> Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFF99F6E4),
-                        AuroraCyan,
-                        AuroraIndigo
-                    ),
+                    colors = IdleCoreColors,
                     center = Offset(center.x - scaledRadius * 0.25f, center.y - scaledRadius * 0.25f),
                     radius = scaledRadius * 1.35f
                 )
@@ -292,7 +320,7 @@ fun AiVoiceOrb(
                 )
                 drawArc(
                     brush = Brush.sweepGradient(
-                        colors = listOf(AuroraCyan, AuroraMint, AuroraIndigo, AuroraCyan),
+                        colors = LockSweepColors,
                         center = center
                     ),
                     startAngle = -90f,

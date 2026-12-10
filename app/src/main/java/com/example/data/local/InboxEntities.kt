@@ -28,7 +28,8 @@ data class ConversationEntity(
     ],
     indices = [
         Index(value = ["conversationId"]),
-        Index(value = ["timestampMs"])
+        Index(value = ["timestampMs"]),
+        Index(value = ["conversationId", "timestampMs"])
     ]
 )
 data class MessageEntity(

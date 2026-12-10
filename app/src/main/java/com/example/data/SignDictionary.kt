@@ -48,10 +48,60 @@ class SignDictionaryRepository(
         }
 
         fun fromJson(rawJson: String): SignDictionaryRepository {
-            val items = runCatching {
-                json.decodeFromString<List<SignDefinition>>(rawJson)
-            }.getOrDefault(emptyList())
-            return SignDictionaryRepository(items)
+            val trimmed = rawJson.trim()
+            if (trimmed.isEmpty()) return SignDictionaryRepository(emptyList())
+
+            val array = runCatching {
+                json.decodeFromString<kotlinx.serialization.json.JsonArray>(trimmed)
+            }.getOrNull() ?: return SignDictionaryRepository(emptyList())
+
+            val seenIds = HashSet<String>(array.size)
+            val validItems = ArrayList<SignDefinition>(array.size)
+            for (element in array) {
+                val decoded = runCatching {
+                    json.decodeFromJsonElement(SignDefinition.serializer(), element)
+                }.getOrNull() ?: continue
+
+                val cleanId = com.example.security.InputSanitizer.sanitizePlainText(
+                    decoded.id,
+                    com.example.security.InputSanitizer.MAX_DICTIONARY_ID_LENGTH
+                )
+                val cleanGloss = com.example.security.InputSanitizer.sanitizePlainText(
+                    decoded.gloss,
+                    com.example.security.InputSanitizer.MAX_DICTIONARY_LABEL_LENGTH
+                )
+                val cleanMeaning = com.example.security.InputSanitizer.sanitizePlainText(
+                    decoded.meaning,
+                    com.example.security.InputSanitizer.MAX_DICTIONARY_LABEL_LENGTH
+                )
+                val cleanCategory = com.example.security.InputSanitizer.sanitizePlainText(
+                    decoded.category,
+                    com.example.security.InputSanitizer.MAX_DICTIONARY_ID_LENGTH
+                ).ifEmpty { "General" }
+                val cleanPhrase = com.example.security.InputSanitizer.sanitizePlainText(
+                    decoded.spokenPhrase,
+                    com.example.security.InputSanitizer.MAX_DICTIONARY_LABEL_LENGTH
+                )
+                val cleanAsset = com.example.security.InputSanitizer.sanitizePlainText(
+                    decoded.iconAsset,
+                    com.example.security.InputSanitizer.MAX_DICTIONARY_ID_LENGTH
+                ).ifEmpty { "ic_sign_default" }
+
+                if (cleanId.isEmpty() || cleanGloss.isEmpty() || cleanPhrase.isEmpty()) continue
+                if (!seenIds.add(cleanId)) continue
+
+                validItems.add(
+                    decoded.copy(
+                        id = cleanId,
+                        gloss = cleanGloss,
+                        meaning = cleanMeaning.ifEmpty { cleanGloss },
+                        category = cleanCategory,
+                        spokenPhrase = cleanPhrase,
+                        iconAsset = cleanAsset
+                    )
+                )
+            }
+            return SignDictionaryRepository(validItems)
         }
 
         @DrawableRes
