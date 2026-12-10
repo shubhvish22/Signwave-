@@ -244,12 +244,11 @@ fun InboxSheet(
                             )
                         }
                     }
-
-                    item(key = "creator_credit_footer") {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        CreatorCreditSection()
-                    }
                 }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                CreatorCreditSection()
             }
         }
     }

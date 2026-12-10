@@ -388,7 +388,7 @@ class TranslatorScreenTest {
     }
 
     @Test
-    fun creatorCreditSectionDisplaysAtBottomOfScreenAndBelowInboxWithOptionalGithubLink() {
+    fun creatorCreditSectionDisplaysOnlyInInboxSheetAtBottomWithOptionalGithubLink() {
         var openedUrl: String? = null
         var uiState by mutableStateOf(SignTranslatorUiState(isInboxOpen = false))
 
@@ -404,8 +404,14 @@ class TranslatorScreenTest {
             }
         }
 
-        // Visible cleanly at the bottom of the main Translator screen
+        // Main camera viewfinder remains clean without the credit card
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("creator_credit_section").assertDoesNotExist()
+
+        // Displayed cleanly at the bottom inside the Inbox sheet
+        uiState = uiState.copy(isInboxOpen = true)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("inbox_sheet").assertIsDisplayed()
         composeTestRule.onNodeWithTag("creator_credit_section").assertIsDisplayed()
         composeTestRule.onNodeWithTag("creator_app_version_text")
             .assertTextContains("Sign Language Translator")
@@ -416,12 +422,6 @@ class TranslatorScreenTest {
         composeTestRule.onNodeWithTag("creator_subtitle_text")
             .assertTextContains("Built for real-time sign language translation", substring = true)
         composeTestRule.onNodeWithTag("creator_github_chip").assertDoesNotExist()
-
-        // Also displayed cleanly inside the Inbox sheet
-        uiState = uiState.copy(isInboxOpen = true)
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("inbox_sheet").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("creator_credit_section").assertIsDisplayed()
 
         // Verify optional configured GitHub URL renders chip and opens safely on tap
         composeTestRule.setContent {

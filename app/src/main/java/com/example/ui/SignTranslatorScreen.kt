@@ -98,7 +98,6 @@ import com.example.R
 import com.example.ui.components.AiVoiceOrb
 import com.example.ui.components.AslSignStage
 import com.example.ui.components.CameraBackdropLayer
-import com.example.ui.components.CreatorCreditSection
 import com.example.ui.components.InboxSheet
 import com.example.ui.components.SignMeaningCapsule
 import com.example.ui.components.SignReplySheet
@@ -559,10 +558,6 @@ fun SignTranslatorContent(
                     color = GlassTextSecondary.copy(alpha = 0.72f),
                     textAlign = TextAlign.Center,
                     modifier = Modifier.testTag("swipe_navigation_hint")
-                )
-
-                CreatorCreditSection(
-                    modifier = Modifier.padding(top = 2.dp)
                 )
             }
         }
