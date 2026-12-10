@@ -49,6 +49,8 @@ data class ActiveSignBanner(
 
 data class SignTranslatorUiState(
     val activeSign: ActiveSignBanner? = null,
+    val candidateSign: SignDefinition? = null,
+    val lockInProgress: Float = 0f,
     val transcript: String = "",
     val lastConfidence: Float = 0f,
     val orbState: VoiceOrbState = VoiceOrbState.Listening,
@@ -209,6 +211,8 @@ class SignTranslatorViewModel internal constructor(
                             confidence = committed.confidence,
                             detectedAtMs = frame.timestampMs
                         ),
+                        candidateSign = null,
+                        lockInProgress = 0f,
                         transcript = updatedTranscript,
                         lastConfidence = committed.confidence,
                         handsDetectedCount = handCount
@@ -219,8 +223,26 @@ class SignTranslatorViewModel internal constructor(
             }
         }
 
-        if (_uiState.value.handsDetectedCount != handCount) {
-            _uiState.update { it.copy(handsDetectedCount = handCount) }
+        val candidateDefinition = if (stabilityUpdate.lockInProgress > 0f) {
+            stabilityUpdate.candidateSignId?.let { dictionary.getById(it) }
+        } else {
+            null
+        }
+        val nextProgress = stabilityUpdate.lockInProgress
+
+        _uiState.update { current ->
+            if (current.handsDetectedCount == handCount &&
+                current.candidateSign == candidateDefinition &&
+                current.lockInProgress == nextProgress
+            ) {
+                current
+            } else {
+                current.copy(
+                    handsDetectedCount = handCount,
+                    candidateSign = candidateDefinition,
+                    lockInProgress = nextProgress
+                )
+            }
         }
     }
 
@@ -248,7 +270,13 @@ class SignTranslatorViewModel internal constructor(
             stabilityFilter.reset()
         }
         _lockInProgress.value = 0f
-        _uiState.update { it.copy(isFrontCamera = nextFront) }
+        _uiState.update {
+            it.copy(
+                isFrontCamera = nextFront,
+                candidateSign = null,
+                lockInProgress = 0f
+            )
+        }
         showToast(if (nextFront) frontLabel else backLabel)
     }
 
@@ -263,7 +291,9 @@ class SignTranslatorViewModel internal constructor(
             it.copy(
                 transcript = "",
                 lastConfidence = 0f,
-                activeSign = null
+                activeSign = null,
+                candidateSign = null,
+                lockInProgress = 0f
             )
         }
         showToast(clearedLabel)
@@ -285,7 +315,13 @@ class SignTranslatorViewModel internal constructor(
                 stabilityFilter.reset()
             }
             _lockInProgress.value = 0f
-            _uiState.update { it.copy(isFrontCamera = actualIsFront) }
+            _uiState.update {
+                it.copy(
+                    isFrontCamera = actualIsFront,
+                    candidateSign = null,
+                    lockInProgress = 0f
+                )
+            }
             if (!fallbackNotice.isNullOrBlank()) {
                 showToast(fallbackNotice)
             }
@@ -302,7 +338,13 @@ class SignTranslatorViewModel internal constructor(
             stabilityFilter.reset()
         }
         _lockInProgress.value = 0f
-        _uiState.update { it.copy(isReplySheetOpen = true) }
+        _uiState.update {
+            it.copy(
+                isReplySheetOpen = true,
+                candidateSign = null,
+                lockInProgress = 0f
+            )
+        }
     }
 
     fun closeReplySheet() {

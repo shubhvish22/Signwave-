@@ -146,9 +146,9 @@ class HandLandmarkerEngine(
                 .setBaseOptions(baseOptions)
                 .setRunningMode(RunningMode.IMAGE)
                 .setNumHands(2)
-                .setMinHandDetectionConfidence(0.45f)
-                .setMinHandPresenceConfidence(0.45f)
-                .setMinTrackingConfidence(0.45f)
+                .setMinHandDetectionConfidence(0.38f)
+                .setMinHandPresenceConfidence(0.38f)
+                .setMinTrackingConfidence(0.38f)
                 .build()
 
             handLandmarker = HandLandmarker.createFromOptions(context, options)
@@ -203,7 +203,7 @@ class HandLandmarkerEngine(
                     decoded.width,
                     decoded.height,
                     matrix,
-                    true
+                    false
                 )
             } else {
                 decoded
@@ -347,6 +347,6 @@ class HandLandmarkerEngine(
     companion object {
         private const val TAG = "HandLandmarkerEngine"
         const val HAND_LANDMARKER_ASSET = "hand_landmarker.task"
-        private const val MIN_ANALYSIS_INTERVAL_MS = 75L
+        private const val MIN_ANALYSIS_INTERVAL_MS = 25L
     }
 }

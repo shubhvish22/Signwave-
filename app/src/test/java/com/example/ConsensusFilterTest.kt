@@ -130,4 +130,36 @@ class ConsensusFilterTest {
         assertNotNull(nextCommit)
         assertEquals("sign_stop", nextCommit?.signId)
     }
+
+    @Test
+    fun defaultFastFilterCommitsStaticInThreeFramesDynamicInFourAndSurvivesSingleNullFrame() {
+        val fastFilter = TemporalStabilityFilter()
+
+        // 2 static frames + 1 transient null frame drop + 3rd matching frame commits cleanly
+        val first = fastFilter.process(RawSignPrediction("sign_water", 0.85f, isDynamic = false), 30L)
+        assertNull(first.committedPrediction)
+
+        val second = fastFilter.process(RawSignPrediction("sign_water", 0.85f, isDynamic = false), 60L)
+        assertNull(second.committedPrediction)
+        assertEquals(2f / 3f, second.lockInProgress, 1e-4f)
+
+        val singleDrop = fastFilter.process(null, 90L)
+        assertNull(singleDrop.committedPrediction)
+        assertEquals("sign_water", singleDrop.candidateSignId)
+        assertEquals(2f / 3f, singleDrop.lockInProgress, 1e-4f)
+
+        val third = fastFilter.process(RawSignPrediction("sign_water", 0.85f, isDynamic = false), 120L)
+        assertNotNull(third.committedPrediction)
+        assertEquals("sign_water", third.committedPrediction?.signId)
+
+        // Dynamic signs commit in 4 matching frames instead of 11
+        var dynamicCommit: RawSignPrediction? = null
+        for (i in 1..3) {
+            val step = fastFilter.process(RawSignPrediction("sign_hello", 0.90f, isDynamic = true), 200L + i * 30L)
+            assertNull(step.committedPrediction)
+        }
+        dynamicCommit = fastFilter.process(RawSignPrediction("sign_hello", 0.90f, isDynamic = true), 320L).committedPrediction
+        assertNotNull(dynamicCommit)
+        assertEquals("sign_hello", dynamicCommit?.signId)
+    }
 }

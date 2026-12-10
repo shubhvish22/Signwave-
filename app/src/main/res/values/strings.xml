@@ -32,6 +32,8 @@
     <string name="cd_sign_capsule">Detected sign %1$s: %2$s</string>
     <string name="cd_camera_backdrop">Live sign detection camera backdrop.</string>
     <string name="cd_handshape_badge">Canonical handshape for %1$s</string>
+    <string name="live_tracking_hand">Hand detected — reading sign</string>
+    <string name="live_locking_sign">Signing: %1$s</string>
 
     <!-- Two-Way Reply in Sign (Speech / Text -> Sign Language Transcript) -->
     <string name="reply_in_sign_pill">To Sign</string>

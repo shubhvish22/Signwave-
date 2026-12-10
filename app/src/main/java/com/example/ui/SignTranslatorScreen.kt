@@ -343,15 +343,52 @@ fun SignTranslatorContent(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Layer 1 (Top Center): Floating Sign + Meaning Capsule Popup
+        // Layer 1 (Top Center): Floating Sign + Meaning Capsule Popup + Instant Hand-Tracking Pill
         if (!uiState.isReplySheetOpen) {
-            SignMeaningCapsule(
-                activeSign = uiState.activeSign,
+            Box(
+                contentAlignment = Alignment.TopCenter,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
                     .padding(top = 18.dp, start = 16.dp, end = 16.dp)
-            )
+            ) {
+                SignMeaningCapsule(activeSign = uiState.activeSign)
+
+                AnimatedVisibility(
+                    visible = uiState.activeSign == null &&
+                        (uiState.candidateSign != null || uiState.handsDetectedCount > 0),
+                    enter = fadeIn(),
+                    exit = fadeOut()
+                ) {
+                    val trackingLabel = uiState.candidateSign?.let {
+                        stringResource(R.string.live_locking_sign, it.gloss)
+                    } ?: stringResource(R.string.live_tracking_hand)
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(GlassBubbleBackdrop)
+                            .background(GlassCapsuleFill)
+                            .border(1.dp, GlassCapsuleBorder, CircleShape)
+                            .padding(horizontal = 14.dp, vertical = 7.dp)
+                            .testTag("hand_tracking_indicator")
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(AuroraCyan)
+                        )
+                        Text(
+                            text = trackingLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = GlassTextPrimary
+                        )
+                    }
+                }
+            }
         }
 
         // Ephemeral non-intrusive feedback chip (copy, clear, mute, camera flip)

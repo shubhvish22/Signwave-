@@ -3,7 +3,10 @@ package com.example
 import com.example.data.SignDefinition
 import com.example.data.SignDictionaryRepository
 import com.example.ml.HandPoint3D
+import com.example.ml.LandmarkGestureClassifier
 import com.example.ml.LandmarkNormalizer
+import com.example.ml.NormalizedHand
+import com.example.ml.NormalizedHandFrame
 import com.example.ml.PhraseAssembler
 import com.example.ml.RawSignPrediction
 import com.example.ml.TemporalStabilityFilter
@@ -117,5 +120,49 @@ class SignPipelineUnitTest {
         assertEquals("THANK YOU", sign?.gloss)
         assertEquals(true, sign?.isDynamic)
         assertEquals(false, sign?.isFingerspelling)
+    }
+
+    @Test
+    fun landmarkGestureClassifier_recognizesHelloWaveWithinFourFrames() {
+        val classifier = LandmarkGestureClassifier()
+        val baseOpenPalm = MutableList(21) { HandPoint3D(0f, -0.3f, 0f) }.apply {
+            this[0] = HandPoint3D(0f, 0f, 0f)
+            this[2] = HandPoint3D(0.25f, -0.15f, 0f)
+            this[3] = HandPoint3D(0.35f, -0.30f, 0f)
+            this[4] = HandPoint3D(0.45f, -0.45f, 0f)
+            this[5] = HandPoint3D(0.15f, -0.55f, 0f)
+            this[6] = HandPoint3D(0.16f, -0.80f, 0f)
+            this[8] = HandPoint3D(0.18f, -1.25f, 0f)
+            this[9] = HandPoint3D(0.02f, -0.60f, 0f)
+            this[10] = HandPoint3D(0.02f, -0.88f, 0f)
+            this[12] = HandPoint3D(0.02f, -1.35f, 0f)
+            this[14] = HandPoint3D(-0.12f, -0.82f, 0f)
+            this[16] = HandPoint3D(-0.14f, -1.25f, 0f)
+            this[17] = HandPoint3D(-0.22f, -0.55f, 0f)
+            this[18] = HandPoint3D(-0.26f, -0.78f, 0f)
+            this[20] = HandPoint3D(-0.30f, -1.15f, 0f)
+        }
+
+        val waveAnchorX = listOf(0.44f, 0.50f, 0.55f, 0.48f)
+        var lastPrediction: RawSignPrediction? = null
+        waveAnchorX.forEachIndexed { idx, anchorX ->
+            val frame = NormalizedHandFrame(
+                hands = listOf(
+                    NormalizedHand(
+                        landmarks = baseOpenPalm,
+                        wristAnchorX = anchorX,
+                        wristAnchorY = 0.52f,
+                        palmScale = 0.22f
+                    )
+                ),
+                timestampMs = (idx + 1) * 30L,
+                isFrontCamera = true
+            )
+            lastPrediction = classifier.classify(frame)
+        }
+
+        assertNotNull(lastPrediction)
+        assertEquals("sign_hello", lastPrediction?.signId)
+        assertEquals(true, lastPrediction?.isDynamic)
     }
 }

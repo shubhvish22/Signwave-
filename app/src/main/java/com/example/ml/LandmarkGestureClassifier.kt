@@ -33,7 +33,7 @@ class LandmarkGestureClassifier {
     fun classify(frame: NormalizedHandFrame): RawSignPrediction? {
         val hands = frame.hands
         if (hands.isEmpty()) {
-            if (motionHistory.size > 4) {
+            if (motionHistory.isNotEmpty()) {
                 motionHistory.removeFirst()
             }
             return null
@@ -50,11 +50,33 @@ class LandmarkGestureClassifier {
         // 2. Analyze canonical finger extension & curl geometry on primary hand
         val geom = extractHandGeometry(primary)
 
-        // 3. Check dynamic 18-frame trajectory signs (HELLO, THANK YOU, PLEASE, YES, NO, SORRY)
+        // 3. Check dynamic 4-10 frame trajectory signs (HELLO, THANK YOU, PLEASE, YES, NO, SORRY)
         classifyDynamicSign(primary, geom)?.let { return it }
+
+        // Avoid misfiring static STOP/B on the first couple frames of a wave or sweep gesture
+        val isActivelyMovingPalm = isPalmInDynamicMotion() &&
+            geom.indexExtended && geom.middleExtended && geom.ringExtended && geom.pinkyExtended
+        if (isActivelyMovingPalm) {
+            return null
+        }
 
         // 4. Check static whole-word & fingerspelling handshapes
         return classifyStaticSign(geom)
+    }
+
+    private fun isPalmInDynamicMotion(): Boolean {
+        if (motionHistory.size < 2) return false
+        var minX = Float.MAX_VALUE
+        var maxX = -Float.MAX_VALUE
+        var minY = Float.MAX_VALUE
+        var maxY = -Float.MAX_VALUE
+        for (sample in motionHistory) {
+            if (sample.wristX < minX) minX = sample.wristX
+            if (sample.wristX > maxX) maxX = sample.wristX
+            if (sample.wristY < minY) minY = sample.wristY
+            if (sample.wristY > maxY) maxY = sample.wristY
+        }
+        return (maxX - minX) > 0.042f || (maxY - minY) > 0.042f
     }
 
     private fun recordMotion(hand: NormalizedHand, handCount: Int, timestampMs: Long) {
@@ -109,9 +131,9 @@ class LandmarkGestureClassifier {
         val middleRingSpread = dist2D(lm[12], lm[16])
 
         // Thumb pointing upward (y negative in normalized image space since top is 0)
-        val thumbUp = thumbExt && (lm[4].y < lm[2].y - 0.25f) && abs(lm[4].y - lm[2].y) > abs(lm[4].x - lm[2].x)
-        val fingersUp = lm[8].y < lm[5].y - 0.25f
-        val indexHorizontal = indexExt && abs(lm[8].x - lm[5].x) > abs(lm[8].y - lm[5].y) * 1.25f
+        val thumbUp = thumbExt && (lm[4].y < lm[2].y - 0.18f) && abs(lm[4].y - lm[2].y) > abs(lm[4].x - lm[2].x)
+        val fingersUp = lm[8].y < lm[5].y - 0.18f
+        val indexHorizontal = indexExt && abs(lm[8].x - lm[5].x) > abs(lm[8].y - lm[5].y) * 1.20f
 
         // C-shape curve: fingers partially curled with open aperture between thumb and fingertips
         val avgCurl = (
@@ -165,7 +187,7 @@ class LandmarkGestureClassifier {
     }
 
     private fun classifyDynamicSign(hand: NormalizedHand, geom: HandGeometry): RawSignPrediction? {
-        if (motionHistory.size < 8) return null
+        if (motionHistory.size < DYNAMIC_MIN_FRAMES) return null
         val samples = motionHistory.toList()
         val first = samples.first()
         val last = samples.last()
@@ -186,7 +208,7 @@ class LandmarkGestureClassifier {
 
             if (i > 0) {
                 val dx = s.wristX - samples[i - 1].wristX
-                if (abs(dx) > 0.008f) {
+                if (abs(dx) > 0.006f) {
                     if (prevDx != 0f && (dx * prevDx < 0f)) {
                         xDirectionChanges++
                     }
@@ -203,32 +225,32 @@ class LandmarkGestureClassifier {
         val isClosedFist = !geom.indexExtended && !geom.middleExtended && !geom.ringExtended && !geom.pinkyExtended
 
         // HELLO: Open palm with lateral wave oscillation
-        if (isOpenPalm && spanX > 0.075f && xDirectionChanges >= 1) {
+        if (isOpenPalm && spanX > 0.048f && (xDirectionChanges >= 1 || spanX > 0.095f)) {
             return RawSignPrediction("sign_hello", 0.91f, isDynamic = true)
         }
 
         // THANK YOU: Flat palm sweeping downward & forward from upper-mid frame (chin area)
-        if (isOpenPalm && first.wristY < 0.56f && netDy > 0.065f && spanX < 0.14f) {
+        if (isOpenPalm && first.wristY < 0.66f && netDy > 0.042f && spanX < 0.16f) {
             return RawSignPrediction("sign_thank_you", 0.90f, isDynamic = true)
         }
 
         // PLEASE: Open palm making circular rubbing motion in mid-lower frame (chest)
-        if (isOpenPalm && hand.wristAnchorY > 0.45f && spanX > 0.055f && spanY > 0.055f) {
+        if (isOpenPalm && hand.wristAnchorY > 0.40f && spanX > 0.04f && spanY > 0.04f) {
             return RawSignPrediction("sign_please", 0.87f, isDynamic = true)
         }
 
         // YES: Closed S-fist nodding vertically
-        if (isClosedFist && !geom.thumbUp && spanY > 0.06f && spanY > spanX * 1.3f) {
+        if (isClosedFist && !geom.thumbUp && spanY > 0.042f && spanY > spanX * 1.18f) {
             return RawSignPrediction("sign_yes", 0.89f, isDynamic = true)
         }
 
         // SORRY: Closed fist making circular motion over chest
-        if (isClosedFist && !geom.thumbUp && spanX > 0.05f && spanY > 0.05f && hand.wristAnchorY > 0.45f) {
+        if (isClosedFist && !geom.thumbUp && spanX > 0.04f && spanY > 0.04f && hand.wristAnchorY > 0.40f) {
             return RawSignPrediction("sign_sorry", 0.86f, isDynamic = true)
         }
 
         // NO: Index + middle tapping thumb repeatedly (pinch close while ring & pinky curled)
-        if (!geom.ringExtended && !geom.pinkyExtended && geom.thumbIndexPinch < 0.34f && geom.thumbMiddlePinch < 0.38f) {
+        if (!geom.ringExtended && !geom.pinkyExtended && geom.thumbIndexPinch < 0.36f && geom.thumbMiddlePinch < 0.40f) {
             return RawSignPrediction("sign_no", 0.88f, isDynamic = true)
         }
 
@@ -327,7 +349,8 @@ class LandmarkGestureClassifier {
     private fun dist2D(a: HandPoint3D, b: HandPoint3D): Float = hypot(a.x - b.x, a.y - b.y)
 
     companion object {
-        private const val DYNAMIC_BUFFER_CAPACITY = 18
+        private const val DYNAMIC_MIN_FRAMES = 4
+        private const val DYNAMIC_BUFFER_CAPACITY = 10
         private const val EPS = 1e-4f
     }
 }

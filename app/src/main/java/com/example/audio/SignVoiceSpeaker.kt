@@ -162,7 +162,7 @@ class SignVoiceSpeaker internal constructor(
             }.getOrNull()?.let { attrs ->
                 engine.setAudioAttributes(attrs)
             }
-            engine.setSpeechRate(1.02f)
+            engine.setSpeechRate(1.15f)
             engine.setPitch(1.0f)
             engine.setOnUtteranceProgressListener(
                 object : UtteranceProgressListener() {
