@@ -17,11 +17,13 @@
     <string name="cd_switch_camera_front">Using front camera. Tap to switch to rear camera for someone in front of you.</string>
     <string name="cd_switch_camera_rear">Using rear camera for someone in front of you. Tap to switch to front camera.</string>
 
-    <!-- Voice Orb Accessibility & Status -->
-    <string name="orb_cd_listening">Voice orb listening. Single tap to replay, double tap to mute, long press to flip camera.</string>
-    <string name="orb_cd_detecting">Voice orb locking onto sign gesture.</string>
-    <string name="orb_cd_speaking">Voice orb speaking translation aloud.</string>
-    <string name="orb_cd_muted">Voice orb muted. Double tap to unmute, long press to flip camera.</string>
+    <!-- Center Record & Voice Orb Accessibility -->
+    <string name="orb_cd_listening">Record button. Press and hold while signing, then release to translate and speak.</string>
+    <string name="orb_cd_detecting">Record button locking onto sign gesture.</string>
+    <string name="orb_cd_recording">Recording signs. Release finger to translate, speak, and save.</string>
+    <string name="orb_cd_speaking">Record button speaking translation aloud.</string>
+    <string name="orb_cd_muted">Record button muted. Press and hold to record signs.</string>
+    <string name="swipe_navigation_hint">‹ Swipe right: Inbox   •   Swipe left: To Sign ›</string>
 
     <!-- Message Bubble & Feedback -->
     <string name="copied_to_clipboard">Copied translation</string>
@@ -49,7 +51,7 @@
     <string name="inbox_subtitle_count">%1$d saved translations</string>
     <string name="inbox_subtitle_empty">Saved sign translations</string>
     <string name="inbox_empty_title">No saved messages yet</string>
-    <string name="inbox_empty_hint">Press and hold Record while signing, then release to translate and save the sentence here.</string>
+    <string name="inbox_empty_hint">Press and hold the center orb while signing, then release to translate and save messages here.</string>
     <string name="inbox_clear_cd">Clear all saved messages</string>
     <string name="inbox_close_cd">Close message inbox</string>
     <string name="inbox_speak_cd">Speak saved message</string>

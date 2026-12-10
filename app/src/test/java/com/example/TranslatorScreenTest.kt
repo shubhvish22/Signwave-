@@ -13,14 +13,12 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
@@ -158,9 +156,9 @@ class TranslatorScreenTest {
     }
 
     @Test
-    fun aiVoiceOrbSupportsSingleTapReplayDoubleTapMuteAndLongPressCameraSwitch() {
-        var replayCount = 0
-        var switchCameraCount = 0
+    fun centerOrbActsAsSoleHoldToRecordButtonWithNoExtraButtons() {
+        var startCount = 0
+        var stopCount = 0
         var uiState by mutableStateOf(SignTranslatorUiState(orbState = VoiceOrbState.Listening))
 
         composeTestRule.setContent {
@@ -169,38 +167,37 @@ class TranslatorScreenTest {
                     uiState = uiState,
                     hasCameraPermission = true,
                     enableLiveCamera = false,
-                    onSingleTapReplay = { replayCount++ },
-                    onDoubleTapToggleMute = {
-                        val nextState = if (uiState.orbState is VoiceOrbState.Muted) {
-                            VoiceOrbState.Listening
-                        } else {
-                            VoiceOrbState.Muted
-                        }
-                        uiState = uiState.copy(orbState = nextState)
+                    onStartRecord = {
+                        startCount++
+                        uiState = uiState.copy(isRecording = true)
                     },
-                    onToggleCameraFacing = { switchCameraCount++ }
+                    onStopRecord = {
+                        stopCount++
+                        uiState = uiState.copy(isRecording = false)
+                    }
                 )
             }
         }
 
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("ai_voice_orb").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("record_toggle_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("inbox_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("reply_in_sign_pill").assertDoesNotExist()
 
-        // Single tap -> replay (advance past double-tap disambiguation timeout)
-        composeTestRule.onNodeWithTag("ai_voice_orb").performTouchInput { click() }
-        composeTestRule.mainClock.advanceTimeBy(500L)
+        // Press and hold starts recording; releasing stops recording
+        composeTestRule.onNodeWithTag("ai_voice_orb").performTouchInput { down(center) }
         composeTestRule.waitForIdle()
-        assertEquals(1, replayCount)
-
-        // Double tap -> mute & TalkBack semantics update
-        composeTestRule.onNodeWithTag("ai_voice_orb").performTouchInput { doubleClick() }
-        composeTestRule.waitForIdle()
+        assertEquals(1, startCount)
+        assertEquals(0, stopCount)
+        composeTestRule.onNodeWithTag("recording_status_pill").assertIsDisplayed()
         composeTestRule.onNodeWithTag("ai_voice_orb")
-            .assertContentDescriptionContains("muted", ignoreCase = true)
+            .assertContentDescriptionContains("Recording", ignoreCase = true)
 
-        // Long press -> switch camera
-        composeTestRule.onNodeWithTag("ai_voice_orb").performTouchInput { longClick() }
+        composeTestRule.onNodeWithTag("ai_voice_orb").performTouchInput { up() }
         composeTestRule.waitForIdle()
-        assertEquals(1, switchCameraCount)
+        assertEquals(1, stopCount)
+        composeTestRule.onNodeWithTag("recording_status_pill").assertDoesNotExist()
     }
 
     @Test
@@ -254,40 +251,49 @@ class TranslatorScreenTest {
     }
 
     @Test
-    fun replyInSignSheetDisplaysAslCardsAndFingerspellingForTypedMessage() {
+    fun swipeLeftOpensToSignSheetAndSwipeRightOpensInboxSheet() {
         var uiState by mutableStateOf(SignTranslatorUiState())
 
         composeTestRule.setContent {
             SignVoiceTheme {
-                SignTranslatorContent(
-                    uiState = uiState,
-                    hasCameraPermission = true,
-                    enableLiveCamera = false,
-                    onOpenReplySheet = { uiState = uiState.copy(isReplySheetOpen = true) },
-                    onReplyInputChange = { uiState = uiState.copy(replyInputText = it) },
-                    onSubmitReplyText = { text ->
-                        uiState = uiState.copy(
-                            replySourceText = text,
-                            replyGlossSummary = "THANK YOU  •  A-M-Y",
-                            replyTokens = listOf(
-                                com.example.ml.SignTranscriptToken.WordSign(thankYouSign, "thank you"),
-                                com.example.ml.SignTranscriptToken.FingerspelledWord(
-                                    word = "AMY",
-                                    letters = listOf(
-                                        SignDefinition("letter_a", "A", "Letter", "Fingerspelling", false, true, "A", "ic_sign_default"),
-                                        SignDefinition("letter_m", "M", "Letter", "Fingerspelling", false, true, "M", "ic_sign_default"),
-                                        SignDefinition("letter_y", "Y", "Letter", "Fingerspelling", false, true, "Y", "ic_sign_default")
+                Box(modifier = Modifier.width(360.dp).height(760.dp)) {
+                    SignTranslatorContent(
+                        uiState = uiState,
+                        hasCameraPermission = true,
+                        enableLiveCamera = false,
+                        onOpenReplySheet = { uiState = uiState.copy(isReplySheetOpen = true) },
+                        onCloseReplySheet = { uiState = uiState.copy(isReplySheetOpen = false) },
+                        onOpenInbox = { uiState = uiState.copy(isInboxOpen = true) },
+                        onCloseInbox = { uiState = uiState.copy(isInboxOpen = false) },
+                        onReplyInputChange = { uiState = uiState.copy(replyInputText = it) },
+                        onSubmitReplyText = { text ->
+                            uiState = uiState.copy(
+                                replySourceText = text,
+                                replyGlossSummary = "THANK YOU  •  A-M-Y",
+                                replyTokens = listOf(
+                                    com.example.ml.SignTranscriptToken.WordSign(thankYouSign, "thank you"),
+                                    com.example.ml.SignTranscriptToken.FingerspelledWord(
+                                        word = "AMY",
+                                        letters = listOf(
+                                            SignDefinition("letter_a", "A", "Letter", "Fingerspelling", false, true, "A", "ic_sign_default"),
+                                            SignDefinition("letter_m", "M", "Letter", "Fingerspelling", false, true, "M", "ic_sign_default"),
+                                            SignDefinition("letter_y", "Y", "Letter", "Fingerspelling", false, true, "Y", "ic_sign_default")
+                                        )
                                     )
                                 )
                             )
-                        )
-                    }
-                )
+                        }
+                    )
+                }
             }
         }
 
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("reply_in_sign_pill").performClick()
+
+        // Swipe left opens "To Sign"
+        composeTestRule.onNodeWithTag("sign_translator_root").performTouchInput {
+            swipeLeft(startX = right - 30f, endX = left + 30f, durationMillis = 180)
+        }
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("asl_sign_stage").assertIsDisplayed()
@@ -303,6 +309,17 @@ class TranslatorScreenTest {
         composeTestRule.onNodeWithTag("reply_sign_transcript_box").assertIsDisplayed()
         composeTestRule.onNodeWithTag("sign_card_sign_thank_you").assertIsDisplayed()
         composeTestRule.onNodeWithTag("fingerspelled_card_AMY").assertIsDisplayed()
+
+        // Close To Sign and swipe right to open Inbox
+        uiState = uiState.copy(isReplySheetOpen = false)
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("sign_translator_root").performTouchInput {
+            swipeRight(startX = left + 30f, endX = right - 30f, durationMillis = 180)
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("inbox_sheet").assertIsDisplayed()
     }
 
     @Test

@@ -11,7 +11,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -19,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -44,30 +46,28 @@ import com.example.ui.theme.AuroraViolet
 import com.example.ui.theme.MutedSlateCore
 import com.example.ui.theme.MutedSlateRing
 
+private val RecordingCrimsonBright = Color(0xFFEF4444)
+private val RecordingCrimsonDeep = Color(0xFFDC2626)
+
 /**
- * Layer 3 (Bottom Center): Interactive 76.dp AI Voice Orb.
- * - Idle / Listening: Calm breathing pulse (1.0f -> 1.05f, 1800ms)
- * - Detecting / Holding: Crisp ring-fill lock-in progress indicator
- * - Speaking: Energetic reactive pulse (1.0f -> 1.26f, 450ms) driven by UtteranceProgressListener
+ * Layer 3 (Bottom Center): Single Hold-to-Record & AI Voice Orb (76.dp core).
+ * - Idle / Listening: Calm breathing glow (1.0f -> 1.05f) ready to hold & record
+ * - Recording (held): Vibrant pulsing crimson core + halo + inner stop-square indicator
+ * - Detecting / Locking: Crisp ring-fill lock-in progress indicator
+ * - Speaking: Energetic reactive pulse driven by UtteranceProgressListener
  * - Muted: Desaturated slate ring with minimal slash indicator
- *
- * Zero-clutter gesture controls directly on the orb:
- * - Single Tap: Replay current translated message aloud immediately
- * - Double Tap: Toggle Voice Mute / Unmute with haptic confirmation
- * - Long Press: Flip Front / Back camera
  */
 @Composable
 fun AiVoiceOrb(
     orbState: VoiceOrbState,
-    onSingleTapReplay: () -> Unit,
-    onDoubleTapToggleMute: () -> Unit,
-    onLongPressFlipCamera: () -> Unit,
+    isRecording: Boolean,
+    onStartRecord: () -> Unit,
+    onStopRecord: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
-    val currentOnSingleTapReplay by rememberUpdatedState(onSingleTapReplay)
-    val currentOnDoubleTapToggleMute by rememberUpdatedState(onDoubleTapToggleMute)
-    val currentOnLongPressFlipCamera by rememberUpdatedState(onLongPressFlipCamera)
+    val currentOnStartRecord by rememberUpdatedState(onStartRecord)
+    val currentOnStopRecord by rememberUpdatedState(onStopRecord)
     val infiniteTransition = rememberInfiniteTransition(label = "voice_orb_motion")
 
     val idlePulse by infiniteTransition.animateFloat(
@@ -78,6 +78,16 @@ fun AiVoiceOrb(
             repeatMode = RepeatMode.Reverse
         ),
         label = "orb_idle_pulse"
+    )
+
+    val recordingPulse by infiniteTransition.animateFloat(
+        initialValue = 1.06f,
+        targetValue = 1.18f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "orb_recording_pulse"
     )
 
     val speakingPulse by infiniteTransition.animateFloat(
@@ -110,14 +120,16 @@ fun AiVoiceOrb(
         label = "orb_lock_in_progress"
     )
 
-    val orbCd = when (orbState) {
-        is VoiceOrbState.Listening -> stringResource(R.string.orb_cd_listening)
-        is VoiceOrbState.Detecting -> stringResource(R.string.orb_cd_detecting)
-        is VoiceOrbState.Speaking -> stringResource(R.string.orb_cd_speaking)
-        is VoiceOrbState.Muted -> stringResource(R.string.orb_cd_muted)
+    val orbCd = when {
+        isRecording -> stringResource(R.string.orb_cd_recording)
+        orbState is VoiceOrbState.Listening -> stringResource(R.string.orb_cd_listening)
+        orbState is VoiceOrbState.Detecting -> stringResource(R.string.orb_cd_detecting)
+        orbState is VoiceOrbState.Speaking -> stringResource(R.string.orb_cd_speaking)
+        orbState is VoiceOrbState.Muted -> stringResource(R.string.orb_cd_muted)
+        else -> stringResource(R.string.orb_cd_listening)
     }
 
-    // Outer container allows breathing/speaking halo room while core orb remains strictly 76.dp
+    // Outer container allows breathing/recording/speaking halo room while core orb remains 76.dp
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -128,38 +140,54 @@ fun AiVoiceOrb(
                 role = Role.Button
             }
             .pointerInput(Unit) {
-                detectTapGestures(
-                    onTap = {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    currentOnStartRecord()
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val stillPressed = event.changes.any { it.pressed }
+                            for (i in event.changes.indices) {
+                                event.changes[i].consume()
+                            }
+                            if (!stillPressed) break
+                        }
+                    } finally {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        currentOnSingleTapReplay()
-                    },
-                    onDoubleTap = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        currentOnDoubleTapToggleMute()
-                    },
-                    onLongPress = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        currentOnLongPressFlipCamera()
+                        currentOnStopRecord()
                     }
-                )
+                }
             }
     ) {
         Canvas(modifier = Modifier.size(116.dp)) {
             val center = Offset(size.width / 2f, size.height / 2f)
             val baseOrbRadius = 38.dp.toPx() // 76.dp diameter core orb
 
-            val scale = when (orbState) {
-                is VoiceOrbState.Speaking -> speakingPulse
-                is VoiceOrbState.Listening -> idlePulse
-                is VoiceOrbState.Detecting -> 1.0f + (lockInProgress * 0.06f)
-                is VoiceOrbState.Muted -> 0.96f
+            val scale = when {
+                isRecording -> recordingPulse
+                orbState is VoiceOrbState.Speaking -> speakingPulse
+                orbState is VoiceOrbState.Listening -> idlePulse
+                orbState is VoiceOrbState.Detecting -> 1.0f + (lockInProgress * 0.06f)
+                orbState is VoiceOrbState.Muted -> 0.96f
+                else -> idlePulse
             }
 
             val scaledRadius = baseOrbRadius * scale
-            val isMuted = orbState is VoiceOrbState.Muted
+            val isMuted = orbState is VoiceOrbState.Muted && !isRecording
 
-            // 1. Expanding speaking acoustic halo rings
-            if (orbState is VoiceOrbState.Speaking) {
+            // 1. Expanding recording / speaking halo ring
+            if (isRecording) {
+                val ringRadius = baseOrbRadius * (1.08f + speakingWavePhase * 0.44f)
+                val ringAlpha = (1f - speakingWavePhase) * 0.62f
+                drawCircle(
+                    color = RecordingCrimsonBright.copy(alpha = ringAlpha),
+                    radius = ringRadius,
+                    center = center,
+                    style = Stroke(width = 2.4.dp.toPx())
+                )
+            } else if (orbState is VoiceOrbState.Speaking) {
                 val ringRadius = baseOrbRadius * (1.05f + speakingWavePhase * 0.50f)
                 val ringAlpha = (1f - speakingWavePhase) * 0.48f
                 drawCircle(
@@ -172,16 +200,19 @@ fun AiVoiceOrb(
 
             // 2. Soft outer radial halo
             val haloRadius = scaledRadius * 1.48f
-            val haloColors = if (isMuted) {
-                listOf(MutedSlateRing.copy(alpha = 0.22f), Color.Transparent)
-            } else if (orbState is VoiceOrbState.Speaking) {
-                listOf(
+            val haloColors = when {
+                isRecording -> listOf(
+                    RecordingCrimsonBright.copy(alpha = 0.58f),
+                    RecordingCrimsonDeep.copy(alpha = 0.24f),
+                    Color.Transparent
+                )
+                isMuted -> listOf(MutedSlateRing.copy(alpha = 0.22f), Color.Transparent)
+                orbState is VoiceOrbState.Speaking -> listOf(
                     AuroraCyan.copy(alpha = 0.52f),
                     AuroraIndigo.copy(alpha = 0.24f),
                     Color.Transparent
                 )
-            } else {
-                listOf(
+                else -> listOf(
                     AuroraCyan.copy(alpha = 0.34f),
                     AuroraIndigo.copy(alpha = 0.14f),
                     Color.Transparent
@@ -199,20 +230,23 @@ fun AiVoiceOrb(
             )
 
             // 3. Inner luminous gradient core
-            val coreBrush = if (isMuted) {
-                Brush.linearGradient(
+            val coreBrush = when {
+                isRecording -> Brush.radialGradient(
+                    colors = listOf(Color(0xFFFCA5A5), RecordingCrimsonBright, RecordingCrimsonDeep),
+                    center = Offset(center.x - scaledRadius * 0.22f, center.y - scaledRadius * 0.22f),
+                    radius = scaledRadius * 1.35f
+                )
+                isMuted -> Brush.linearGradient(
                     colors = listOf(MutedSlateCore, Color(0xFF334155)),
                     start = Offset(center.x - scaledRadius, center.y - scaledRadius),
                     end = Offset(center.x + scaledRadius, center.y + scaledRadius)
                 )
-            } else if (orbState is VoiceOrbState.Speaking) {
-                Brush.radialGradient(
+                orbState is VoiceOrbState.Speaking -> Brush.radialGradient(
                     colors = listOf(AuroraMint, AuroraCyan, AuroraIndigo, AuroraViolet),
                     center = Offset(center.x - scaledRadius * 0.22f, center.y - scaledRadius * 0.22f),
                     radius = scaledRadius * 1.4f
                 )
-            } else {
-                Brush.radialGradient(
+                else -> Brush.radialGradient(
                     colors = listOf(
                         Color(0xFF99F6E4),
                         AuroraCyan,
@@ -231,7 +265,11 @@ fun AiVoiceOrb(
 
             // 4. Crisp specular glass rim
             drawCircle(
-                color = if (isMuted) MutedSlateRing.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.55f),
+                color = when {
+                    isRecording -> Color.White.copy(alpha = 0.78f)
+                    isMuted -> MutedSlateRing.copy(alpha = 0.65f)
+                    else -> Color.White.copy(alpha = 0.55f)
+                },
                 radius = scaledRadius - 0.75.dp.toPx(),
                 center = center,
                 style = Stroke(width = 1.5.dp.toPx())
@@ -266,38 +304,50 @@ fun AiVoiceOrb(
                 )
             }
 
-            // 6. Minimal center emblem: subtle slash when Muted, soft acoustic waveform bars otherwise
-            if (isMuted) {
-                val slashHalf = scaledRadius * 0.34f
-                drawLine(
-                    color = Color.White.copy(alpha = 0.85f),
-                    start = Offset(center.x - slashHalf, center.y - slashHalf),
-                    end = Offset(center.x + slashHalf, center.y + slashHalf),
-                    strokeWidth = 2.6.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
-            } else {
-                val barSpacing = 6.5.dp.toPx()
-                val heights = if (orbState is VoiceOrbState.Speaking) {
-                    val dynamicBoost = (speakingPulse - 1.0f) / 0.26f
-                    floatArrayOf(
-                        8.dp.toPx() + dynamicBoost * 8.dp.toPx(),
-                        16.dp.toPx() + dynamicBoost * 10.dp.toPx(),
-                        10.dp.toPx() + dynamicBoost * 9.dp.toPx()
+            // 6. Center emblem: stop square when Recording, slash when Muted, acoustic bars otherwise
+            when {
+                isRecording -> {
+                    val sqSize = 18.dp.toPx()
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.96f),
+                        topLeft = Offset(center.x - sqSize / 2f, center.y - sqSize / 2f),
+                        size = Size(sqSize, sqSize),
+                        cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
                     )
-                } else {
-                    floatArrayOf(7.dp.toPx(), 13.dp.toPx(), 7.dp.toPx())
                 }
-                for (i in -1..1) {
-                    val x = center.x + i * barSpacing
-                    val halfH = heights[i + 1] / 2f
+                isMuted -> {
+                    val slashHalf = scaledRadius * 0.34f
                     drawLine(
-                        color = Color.White.copy(alpha = 0.92f),
-                        start = Offset(x, center.y - halfH),
-                        end = Offset(x, center.y + halfH),
+                        color = Color.White.copy(alpha = 0.85f),
+                        start = Offset(center.x - slashHalf, center.y - slashHalf),
+                        end = Offset(center.x + slashHalf, center.y + slashHalf),
                         strokeWidth = 2.6.dp.toPx(),
                         cap = StrokeCap.Round
                     )
+                }
+                else -> {
+                    val barSpacing = 6.5.dp.toPx()
+                    val heights = if (orbState is VoiceOrbState.Speaking) {
+                        val dynamicBoost = (speakingPulse - 1.0f) / 0.26f
+                        floatArrayOf(
+                            8.dp.toPx() + dynamicBoost * 8.dp.toPx(),
+                            16.dp.toPx() + dynamicBoost * 10.dp.toPx(),
+                            10.dp.toPx() + dynamicBoost * 9.dp.toPx()
+                        )
+                    } else {
+                        floatArrayOf(7.dp.toPx(), 13.dp.toPx(), 7.dp.toPx())
+                    }
+                    for (i in -1..1) {
+                        val x = center.x + i * barSpacing
+                        val halfH = heights[i + 1] / 2f
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.92f),
+                            start = Offset(x, center.y - halfH),
+                            end = Offset(x, center.y + halfH),
+                            strokeWidth = 2.6.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                    }
                 }
             }
         }

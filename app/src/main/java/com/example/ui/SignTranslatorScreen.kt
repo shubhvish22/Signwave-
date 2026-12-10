@@ -30,7 +30,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,10 +51,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cameraswitch
-import androidx.compose.material.icons.rounded.FiberManualRecord
-import androidx.compose.material.icons.rounded.Forum
-import androidx.compose.material.icons.rounded.SignLanguage
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -82,6 +78,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -216,8 +213,6 @@ fun SignTranslatorScreen(
 
     val copiedText = stringResource(R.string.copied_to_clipboard)
     val clearedText = stringResource(R.string.transcript_cleared)
-    val mutedText = stringResource(R.string.voice_muted_toast)
-    val unmutedText = stringResource(R.string.voice_unmuted_toast)
     val frontCameraText = stringResource(R.string.camera_front_switched)
     val backCameraText = stringResource(R.string.camera_back_switched)
     val rearUnavailableText = stringResource(R.string.camera_rear_unavailable)
@@ -247,10 +242,6 @@ fun SignTranslatorScreen(
         },
         onSwipeClear = {
             viewModel.clearTranscript(clearedText)
-        },
-        onSingleTapReplay = viewModel::replayTranscript,
-        onDoubleTapToggleMute = {
-            viewModel.toggleVoiceMute(mutedText, unmutedText)
         },
         onToggleCameraFacing = {
             viewModel.toggleCameraFacing(frontCameraText, backCameraText)
@@ -329,8 +320,6 @@ fun SignTranslatorContent(
     onActualCameraFacing: (actualIsFront: Boolean, fellBackFromRequested: Boolean) -> Unit = { _, _ -> },
     onTapCopy: (String) -> Unit = {},
     onSwipeClear: () -> Unit = {},
-    onSingleTapReplay: () -> Unit = {},
-    onDoubleTapToggleMute: () -> Unit = {},
     onToggleCameraFacing: () -> Unit = {},
     onStartRecord: () -> Unit = {},
     onStopRecord: () -> Unit = {},
@@ -358,7 +347,14 @@ fun SignTranslatorContent(
         onCloseInbox()
     }
 
+    val haptics = LocalHapticFeedback.current
+    val swipeThresholdPx = with(LocalDensity.current) { 64.dp.toPx() }
     val currentUiState by rememberUpdatedState(uiState)
+    val currentOnOpenInbox by rememberUpdatedState(onOpenInbox)
+    val currentOnCloseInbox by rememberUpdatedState(onCloseInbox)
+    val currentOnOpenReplySheet by rememberUpdatedState(onOpenReplySheet)
+    val currentOnCloseReplySheet by rememberUpdatedState(onCloseReplySheet)
+
     val isOverlaySheetOpen by remember {
         derivedStateOf { currentUiState.isReplySheetOpen || currentUiState.isInboxOpen }
     }
@@ -368,15 +364,58 @@ fun SignTranslatorContent(
                 (currentUiState.activeSign == null && currentUiState.handsDetectedCount > 0)
         }
     }
-    val inboxMessageCount by remember {
-        derivedStateOf { currentUiState.inboxMessages.size }
-    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(ObsidianBackdrop)
             .testTag("sign_translator_root")
+            .pointerInput(hasCameraPermission) {
+                if (!hasCameraPermission) return@pointerInput
+                var totalDragX = 0f
+                var triggered = false
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        totalDragX = 0f
+                        triggered = false
+                    },
+                    onDragEnd = {
+                        totalDragX = 0f
+                        triggered = false
+                    },
+                    onDragCancel = {
+                        totalDragX = 0f
+                        triggered = false
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        if (triggered || currentUiState.isRecording) return@detectHorizontalDragGestures
+                        totalDragX += dragAmount
+                        if (!currentUiState.isReplySheetOpen && !currentUiState.isInboxOpen) {
+                            if (totalDragX <= -swipeThresholdPx) {
+                                triggered = true
+                                change.consume()
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                currentOnOpenReplySheet()
+                            } else if (totalDragX >= swipeThresholdPx) {
+                                triggered = true
+                                change.consume()
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                currentOnOpenInbox()
+                            }
+                        } else if (currentUiState.isReplySheetOpen && totalDragX >= swipeThresholdPx) {
+                            triggered = true
+                            change.consume()
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            currentOnCloseReplySheet()
+                        } else if (currentUiState.isInboxOpen && totalDragX <= -swipeThresholdPx) {
+                            triggered = true
+                            change.consume()
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            currentOnCloseInbox()
+                        }
+                    }
+                )
+            }
     ) {
         if (!hasCameraPermission) {
             CameraPermissionOverlay(
@@ -466,16 +505,16 @@ fun SignTranslatorContent(
             }
         }
 
-        // Layer 2 & Layer 3 (Bottom Center Stack): Translation Bubble + Record/Inbox Controls + AI Voice Orb
+        // Layer 2 & Layer 3 (Bottom Center Stack): Translation Bubble + Center Hold-to-Record Orb + Camera Switch
         if (!isOverlaySheetOpen) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .widthIn(max = 600.dp)
                     .navigationBarsPadding()
-                    .padding(bottom = 20.dp, start = 20.dp, end = 20.dp)
+                    .padding(bottom = 18.dp, start = 20.dp, end = 20.dp)
             ) {
                 // Layer 2: Auto-Sizing Translation Message Box
                 TranslationMessageBubble(
@@ -485,40 +524,18 @@ fun SignTranslatorContent(
                     onSwipeClear = onSwipeClear
                 )
 
-                // Hold-to-Record & Local Room Message Inbox
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    RecordHoldPill(
-                        isRecording = uiState.isRecording,
-                        elapsedSeconds = uiState.elapsedSeconds,
-                        onStartRecord = onStartRecord,
-                        onStopRecord = onStopRecord
-                    )
-                    InboxPillButton(
-                        messageCount = inboxMessageCount,
-                        onClick = onOpenInbox
-                    )
-                }
-
-                // Layer 3: Reply-in-Sign Pill + Interactive AI Voice Orb + Rear/Front Camera Pill
+                // Layer 3: Single Center Hold-to-Record Orb + Rear/Front Camera Pill
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Box(
-                        contentAlignment = Alignment.CenterStart,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        ReplyInSignPill(onClick = onOpenReplySheet)
-                    }
+                    Spacer(modifier = Modifier.weight(1f))
 
                     AiVoiceOrb(
                         orbState = uiState.orbState,
-                        onSingleTapReplay = onSingleTapReplay,
-                        onDoubleTapToggleMute = onDoubleTapToggleMute,
-                        onLongPressFlipCamera = onToggleCameraFacing
+                        isRecording = uiState.isRecording,
+                        onStartRecord = onStartRecord,
+                        onStopRecord = onStopRecord
                     )
 
                     Box(
@@ -531,6 +548,15 @@ fun SignTranslatorContent(
                         )
                     }
                 }
+
+                // Subtle non-button swipe discovery hint (Swipe Right: Inbox • Swipe Left: To Sign)
+                Text(
+                    text = stringResource(R.string.swipe_navigation_hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = GlassTextSecondary.copy(alpha = 0.72f),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.testTag("swipe_navigation_hint")
+                )
             }
         }
 
@@ -588,54 +614,6 @@ fun SignTranslatorContent(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun ReplyInSignPill(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val haptics = LocalHapticFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val label = stringResource(R.string.reply_in_sign_pill)
-    val cd = stringResource(R.string.cd_open_reply_sheet)
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = modifier
-            .minimumInteractiveComponentSize()
-            .clip(CircleShape)
-            .background(GlassBubbleBackdrop)
-            .background(GlassCapsuleFill)
-            .border(1.dp, GlassCapsuleBorder, CircleShape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(color = AuroraCyan.copy(alpha = 0.28f)),
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onClick()
-                }
-            )
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-            .testTag("reply_in_sign_pill")
-            .semantics(mergeDescendants = true) {
-                contentDescription = cd
-                role = Role.Button
-            }
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.SignLanguage,
-            contentDescription = null,
-            tint = AuroraCyan,
-            modifier = Modifier.size(18.dp)
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = GlassTextPrimary
-        )
     }
 }
 
@@ -956,148 +934,6 @@ private fun ActiveRecordingHudPill(
                 maxLines = 1
             )
         }
-    }
-}
-
-@Composable
-private fun RecordHoldPill(
-    isRecording: Boolean,
-    elapsedSeconds: Int,
-    onStartRecord: () -> Unit,
-    onStopRecord: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val haptics = LocalHapticFeedback.current
-    val currentOnStartRecord by rememberUpdatedState(onStartRecord)
-    val currentOnStopRecord by rememberUpdatedState(onStopRecord)
-    val timerText = formatElapsedTimer(elapsedSeconds)
-    val label = if (isRecording) {
-        stringResource(R.string.record_toggle_on, timerText)
-    } else {
-        stringResource(R.string.record_toggle_off)
-    }
-    val cd = if (isRecording) {
-        stringResource(R.string.cd_record_toggle_on, timerText)
-    } else {
-        stringResource(R.string.cd_record_toggle_off)
-    }
-    val recordingCrimson = Color(0xFFEF4444)
-    val bgBrush = if (isRecording) {
-        Brush.horizontalGradient(
-            listOf(
-                recordingCrimson.copy(alpha = 0.90f),
-                Color(0xFFDC2626).copy(alpha = 0.90f)
-            )
-        )
-    } else {
-        Brush.horizontalGradient(
-            listOf(
-                GlassCapsuleFill,
-                GlassCapsuleFill
-            )
-        )
-    }
-    val borderColor = if (isRecording) Color(0xFFFCA5A5) else GlassCapsuleBorder
-    val pillScale by animateFloatAsState(
-        targetValue = if (isRecording) 1.04f else 1.0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
-        label = "record_hold_scale"
-    )
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
-        modifier = modifier
-            .graphicsLayer {
-                scaleX = pillScale
-                scaleY = pillScale
-            }
-            .minimumInteractiveComponentSize()
-            .clip(CircleShape)
-            .background(GlassBubbleBackdrop)
-            .background(bgBrush)
-            .border(1.dp, borderColor, CircleShape)
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onPress = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        currentOnStartRecord()
-                        try {
-                            tryAwaitRelease()
-                        } finally {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            currentOnStopRecord()
-                        }
-                    }
-                )
-            }
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .testTag("record_toggle_button")
-            .semantics(mergeDescendants = true) {
-                contentDescription = cd
-                role = Role.Button
-            }
-    ) {
-        Icon(
-            imageVector = if (isRecording) Icons.Rounded.Stop else Icons.Rounded.FiberManualRecord,
-            contentDescription = null,
-            tint = if (isRecording) Color.White else recordingCrimson,
-            modifier = Modifier.size(18.dp)
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = GlassTextPrimary
-        )
-    }
-}
-
-@Composable
-private fun InboxPillButton(
-    messageCount: Int,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val haptics = LocalHapticFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val label = stringResource(R.string.inbox_button_label)
-    val cd = stringResource(R.string.cd_open_inbox, messageCount)
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = modifier
-            .minimumInteractiveComponentSize()
-            .clip(CircleShape)
-            .background(GlassBubbleBackdrop)
-            .background(GlassCapsuleFill)
-            .border(1.dp, GlassCapsuleBorder, CircleShape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(color = AuroraCyan.copy(alpha = 0.28f)),
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onClick()
-                }
-            )
-            .padding(horizontal = 14.dp, vertical = 10.dp)
-            .testTag("inbox_button")
-            .semantics(mergeDescendants = true) {
-                contentDescription = cd
-                role = Role.Button
-            }
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.Forum,
-            contentDescription = null,
-            tint = AuroraCyan,
-            modifier = Modifier.size(17.dp)
-        )
-        Text(
-            text = if (messageCount > 0) "$label ($messageCount)" else label,
-            style = MaterialTheme.typography.labelLarge,
-            color = GlassTextPrimary
-        )
     }
 }
 
