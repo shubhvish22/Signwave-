@@ -100,9 +100,17 @@ class SecurityAndRedTeamTest {
             .first { it.name == "com.example.ui.CrashRecoveryActivity" }
         assertFalse("CrashRecoveryActivity must remain non-exported", recoveryActivity.exported)
 
-        val appReceiversAndServices = packageInfo.services.orEmpty()
+        val appExportedServices = packageInfo.services.orEmpty()
             .filter { it.name.startsWith("com.example.") && it.exported }
-        assertTrue("No custom exported services allowed", appReceiversAndServices.isEmpty())
+        assertTrue("No custom exported services allowed", appExportedServices.isEmpty())
+
+        val appExportedReceivers = packageInfo.receivers.orEmpty()
+            .filter { it.name.startsWith("com.example.") && it.exported }
+        assertTrue("No custom exported receivers allowed", appExportedReceivers.isEmpty())
+
+        val appExportedProviders = packageInfo.providers.orEmpty()
+            .filter { it.name.startsWith("com.example.") && it.exported }
+        assertTrue("No custom exported providers allowed", appExportedProviders.isEmpty())
     }
 
     @Test
@@ -155,16 +163,21 @@ class SecurityAndRedTeamTest {
             )
         )
 
+        var inboxOpen = false
+        val hostileInboxState = androidx.compose.runtime.mutableStateOf(
+            SignTranslatorUiState(
+                transcript = hostileLongText,
+                lastConfidence = 0.95f,
+                isInboxOpen = inboxOpen,
+                inboxMessages = hostileMessages
+            )
+        )
+
         composeTestRule.setContent {
             SignVoiceTheme {
                 Box(modifier = Modifier.width(360.dp).height(760.dp)) {
                     SignTranslatorContent(
-                        uiState = SignTranslatorUiState(
-                            transcript = hostileLongText,
-                            lastConfidence = 0.95f,
-                            isInboxOpen = false,
-                            inboxMessages = hostileMessages
-                        ),
+                        uiState = hostileInboxState.value,
                         hasCameraPermission = true,
                         enableLiveCamera = false
                     )
@@ -177,6 +190,12 @@ class SecurityAndRedTeamTest {
             .assertIsDisplayed()
             .getUnclippedBoundsInRoot()
         assertTrue("Hostile oversized transcript must stay bounded <= 300.dp", bubbleBounds.width <= 300.dp)
+
+        // Open InboxSheet with hostile SQLi + BiDi + emoji message payload
+        hostileInboxState.value = hostileInboxState.value.copy(isInboxOpen = true)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("inbox_sheet").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("inbox_message_item_1").assertIsDisplayed()
     }
 
     @Test
@@ -238,6 +257,49 @@ class SecurityAndRedTeamTest {
         val expectedDigest = SecurityIntegrityGuard.sha256Hex(original)
         assertEquals(64, expectedDigest.length)
         assertFalse(SecurityIntegrityGuard.verifyAssetDigest(context, "missing_asset.json", expectedDigest))
+    }
+
+    @Test
+    fun crashRecoveryAndMainActivitySanitizeHostileIncomingIntents() {
+        val hostileStack = "java.lang.IllegalStateException: boom\u0000\u202E\r\n\tat com.example.Test(Test.kt:1)\n" +
+            "X".repeat(10_000)
+        val sanitizedMultiline = InputSanitizer.sanitizeMultilineText(hostileStack)
+        assertFalse(sanitizedMultiline.contains('\u0000'))
+        assertFalse(sanitizedMultiline.contains('\u202E'))
+        assertTrue(sanitizedMultiline.contains('\n'))
+        assertTrue(sanitizedMultiline.length <= InputSanitizer.MAX_CRASH_REPORT_LENGTH)
+
+        val recoveryIntent = android.content.Intent(
+            context,
+            com.example.ui.CrashRecoveryActivity::class.java
+        ).apply {
+            putExtra(com.example.ui.CrashRecoveryActivity.EXTRA_CRASH_REPORT, hostileStack)
+        }
+        val recoveryController = org.robolectric.Robolectric.buildActivity(
+            com.example.ui.CrashRecoveryActivity::class.java,
+            recoveryIntent
+        ).setup()
+        val displayedText = recoveryController.get()
+            .findViewById<android.view.View>(android.R.id.content)
+        assertTrue(displayedText != null)
+        recoveryController.pause().stop().destroy()
+
+        // MainActivity discards untrusted external extras and data URIs
+        val hostileMainIntent = android.content.Intent(
+            context,
+            MainActivity::class.java
+        ).apply {
+            putExtra("evil_payload", "\u0000\u202E<script>")
+            data = android.net.Uri.parse("file:///data/data/com.example/databases/signwave_inbox.db")
+        }
+        val mainController = org.robolectric.Robolectric.buildActivity(
+            MainActivity::class.java,
+            hostileMainIntent
+        ).create()
+        val scrubbedIntent = mainController.get().intent
+        assertTrue(scrubbedIntent.extras == null || scrubbedIntent.extras!!.isEmpty)
+        assertTrue(scrubbedIntent.data == null)
+        mainController.destroy()
     }
 
     private class FakeSecurityProbe(

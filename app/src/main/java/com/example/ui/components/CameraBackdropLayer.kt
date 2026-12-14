@@ -82,6 +82,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -126,6 +127,7 @@ fun CameraBackdropLayer(
     val autoFlashEvaluator = remember { AutoFlashEvaluator() }
     val autoFlashNeededFlow = remember { MutableStateFlow(false) }
     val autoFlashNeeded by autoFlashNeededFlow.collectAsStateWithLifecycle()
+    val autoFlashSamplingEnabled = remember { AtomicBoolean(false) }
 
     val previewView = remember {
         PreviewView(context).apply {
@@ -166,8 +168,14 @@ fun CameraBackdropLayer(
     }
 
     LaunchedEffect(boundCamera, flashMode, autoFlashNeeded, isCameraPaused, enableLiveCamera) {
-        val camera = boundCamera ?: return@LaunchedEffect
-        val hasFlash = runCatching { camera.cameraInfo.hasFlashUnit() }.getOrDefault(false)
+        val camera = boundCamera
+        val hasFlash = camera?.let {
+            runCatching { it.cameraInfo.hasFlashUnit() }.getOrDefault(false)
+        } ?: false
+        autoFlashSamplingEnabled.set(
+            enableLiveCamera && !isCameraPaused && hasFlash && flashMode == FlashMode.AUTO
+        )
+        if (camera == null) return@LaunchedEffect
         val shouldEnableTorch = enableLiveCamera && !isCameraPaused && hasFlash && when (flashMode) {
             FlashMode.OFF -> false
             FlashMode.ON -> true
@@ -229,9 +237,7 @@ fun CameraBackdropLayer(
                                 .build()
                                 .also { analysis ->
                                     analysis.setAnalyzer(analysisExecutor) { imageProxy ->
-                                        if (currentFlashMode == FlashMode.AUTO &&
-                                            boundCamera?.cameraInfo?.hasFlashUnit() == true
-                                        ) {
+                                        if (autoFlashSamplingEnabled.get()) {
                                             val nowMs = SystemClock.uptimeMillis()
                                             if (autoFlashEvaluator.shouldEvaluate(nowMs)) {
                                                 val luma = estimateFrameLuma(imageProxy)

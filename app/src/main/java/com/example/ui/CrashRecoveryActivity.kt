@@ -40,11 +40,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.MainActivity
 import com.example.R
 import com.example.SignWaveApplication
+import com.example.security.InputSanitizer
 import com.example.ui.theme.AuroraCyan
 import com.example.ui.theme.GlassCapsuleBorder
 import com.example.ui.theme.GlassCapsuleFill
@@ -60,10 +62,12 @@ class CrashRecoveryActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
-        val report = intent.getStringExtra(EXTRA_CRASH_REPORT)
+        val rawExtraReport = runCatching { intent?.getStringExtra(EXTRA_CRASH_REPORT) }.getOrNull()
+        val rawReport = rawExtraReport
             ?: getSharedPreferences(SignWaveApplication.CRASH_PREFS, MODE_PRIVATE)
                 .getString(SignWaveApplication.KEY_LAST_CRASH, "")
                 .orEmpty()
+        val report = InputSanitizer.sanitizeMultilineText(rawReport)
 
         setContent {
             SignVoiceTheme {
@@ -139,7 +143,8 @@ private fun CrashRecoveryContent(
                     Text(
                         text = report,
                         style = MaterialTheme.typography.labelSmall,
-                        color = GlassTextSecondary
+                        color = GlassTextSecondary,
+                        modifier = Modifier.testTag("crash_report_text")
                     )
                 }
                 Spacer(modifier = Modifier.height(14.dp))

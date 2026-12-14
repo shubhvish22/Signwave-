@@ -34,6 +34,7 @@ class SignDictionaryRepository(
 
     companion object {
         private const val DICTIONARY_ASSET = "signs_dictionary.json"
+        private const val MAX_DICTIONARY_ASSET_BYTES = 512 * 1024
 
         private val json = Json {
             ignoreUnknownKeys = true
@@ -42,7 +43,16 @@ class SignDictionaryRepository(
 
         fun loadFromAssets(context: Context): SignDictionaryRepository {
             val raw = runCatching {
-                context.assets.open(DICTIONARY_ASSET).bufferedReader().use { it.readText() }
+                context.assets.open(DICTIONARY_ASSET).use { stream ->
+                    val buffer = ByteArray(MAX_DICTIONARY_ASSET_BYTES)
+                    var total = 0
+                    while (total < buffer.size) {
+                        val read = stream.read(buffer, total, buffer.size - total)
+                        if (read <= 0) break
+                        total += read
+                    }
+                    String(buffer, 0, total, Charsets.UTF_8)
+                }
             }.getOrDefault("[]")
             return fromJson(raw)
         }

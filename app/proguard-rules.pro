@@ -45,3 +45,9 @@
 -keep class androidx.camera.** { *; }
 -keepclassmembers class * implements androidx.camera.core.impl.Config$Option { *; }
 
+# Strip debug/verbose logs in release builds
+-assumenosideeffects class android.util.Log {
+    public static boolean isLoggable(java.lang.String, int);
+    public static int v(...);
+    public static int d(...);
+}

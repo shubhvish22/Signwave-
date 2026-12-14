@@ -10,8 +10,9 @@ Every code or model change must pass the automated JVM + Robolectric test suites
 ./gradlew :app:testDebugUnitTest
 ```
 Covered suites include:
-- `ExtremeStressAndAccuracyTest`: 50-cycle `0ms–200ms` Record ON/OFF toggle bursts, 1,500-frame sustained stream throughput, rapid orb/camera/flash/reply/lifecycle interleaving, 600-frame chaotic non-sign rejection, heavy duplicate jitter collapse, and poisoned JSON dictionary recovery.
-- `SecurityAndRedTeamTest`: Manifest `allowBackup=false`, zero `INTERNET` permission, exported component isolation, Room in-memory SQL injection + BiDi/NUL + 12k-char DoS persistence tests, Compose layout bounding under hostile 2,000-char strings, `javascript:`/`intent://` URI rejection, and `SecurityIntegrityGuard` tamper states.
+- `ExtremeStressAndAccuracyTest`: 50-cycle `0ms–200ms` Record ON/OFF toggle bursts, 1,500-frame sustained stream throughput, rapid orb/camera/flash/reply/lifecycle interleaving, 600-frame chaotic non-sign rejection, rapid sign-to-sign switches within cooldown, out-of-range/NaN model logits, heavy duplicate jitter collapse, and poisoned JSON dictionary recovery.
+- `ProductionReadinessTest`: Bundled `sign_classifier.tflite` SHA-256 verification, FlatBuffer forward-pass accuracy (`sign_good` vs. blank `_background`), score-margin gating, static/kinematic ensemble fusion, pipeline fallback HUD dismissal, and wide-landscape layout checks.
+- `SecurityAndRedTeamTest`: Manifest `allowBackup=false`, zero `INTERNET` permission, exported Activity/Service/Receiver/Provider isolation, Room in-memory SQL injection + BiDi/NUL + 12k-char DoS persistence tests, Compose layout bounding for both `TranslationMessageBubble` and `InboxSheet`, `javascript:`/`intent://` URI rejection, and `SecurityIntegrityGuard` tamper states.
 
 ---
 

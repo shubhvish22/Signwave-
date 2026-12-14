@@ -14,8 +14,10 @@ object InputSanitizer {
     const val MAX_DICTIONARY_ID_LENGTH = 64
     const val MAX_DICTIONARY_LABEL_LENGTH = 120
     const val MAX_URL_LENGTH = 512
+    const val MAX_CRASH_REPORT_LENGTH = 3_500
 
     private val CONTROL_AND_BIDI_REGEX = Regex("[\\u0000-\\u001F\\u007F-\\u009F\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]")
+    private val MULTILINE_UNSAFE_REGEX = Regex("[\\u0000-\\u0008\\u000B-\\u001F\\u007F-\\u009F\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]")
     private val MULTI_SPACE_REGEX = Regex("\\s+")
 
     fun sanitizePlainText(raw: String, maxLength: Int = MAX_TRANSCRIPT_LENGTH): String {
@@ -26,6 +28,17 @@ object InputSanitizer {
             .replace(MULTI_SPACE_REGEX, " ")
             .trim()
         return if (cleaned.length > maxLength) cleaned.substring(0, maxLength).trimEnd() else cleaned
+    }
+
+    fun sanitizeMultilineText(raw: String, maxLength: Int = MAX_CRASH_REPORT_LENGTH): String {
+        if (raw.isEmpty() || maxLength <= 0) return ""
+        val preTrimmed = if (raw.length > maxLength * 2) raw.substring(0, maxLength * 2) else raw
+        val normalized = preTrimmed
+            .replace("\r\n", "\n")
+            .replace('\r', '\n')
+            .replace(MULTILINE_UNSAFE_REGEX, "")
+            .trim()
+        return if (normalized.length > maxLength) normalized.substring(0, maxLength).trimEnd() else normalized
     }
 
     fun sanitizeReplyInput(raw: String): String = sanitizePlainText(raw, MAX_REPLY_INPUT_LENGTH)

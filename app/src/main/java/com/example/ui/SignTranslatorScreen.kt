@@ -1128,7 +1128,7 @@ private fun ActiveRecordingHudPill(
     val statusText = stringResource(R.string.recording_hud_status, timerText)
     val countText = stringResource(R.string.recording_hud_signs_count, capturedSignCount)
     val pulseTransition = rememberInfiniteTransition(label = "rec_dot_pulse")
-    val dotAlpha by pulseTransition.animateFloat(
+    val dotAlphaState = pulseTransition.animateFloat(
         initialValue = 1.0f,
         targetValue = 0.35f,
         animationSpec = infiniteRepeatable(
@@ -1156,8 +1156,9 @@ private fun ActiveRecordingHudPill(
             Box(
                 modifier = Modifier
                     .size(9.dp)
+                    .graphicsLayer { alpha = dotAlphaState.value }
                     .clip(CircleShape)
-                    .background(recordingCrimson.copy(alpha = dotAlpha))
+                    .background(recordingCrimson)
             )
             Text(
                 text = statusText,

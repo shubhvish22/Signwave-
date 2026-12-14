@@ -16,7 +16,10 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,7 +98,11 @@ fun AiVoiceOrb(
     val isActiveSpeaking = orbState is VoiceOrbState.Speaking && !isRecording
     val isIdleListening = orbState is VoiceOrbState.Listening && !isRecording
 
-    val idlePulse = if (isIdleListening) {
+    val staticOneState = remember { mutableFloatStateOf(1.0f) }
+    val staticRecState = remember { mutableFloatStateOf(1.06f) }
+    val staticZeroState = remember { mutableFloatStateOf(0f) }
+
+    val idlePulseState: State<Float> = if (isIdleListening) {
         val transition = rememberInfiniteTransition(label = "voice_orb_idle")
         transition.animateFloat(
             initialValue = 1.0f,
@@ -105,12 +112,12 @@ fun AiVoiceOrb(
                 repeatMode = RepeatMode.Reverse
             ),
             label = "orb_idle_pulse"
-        ).value
+        )
     } else {
-        1.0f
+        staticOneState
     }
 
-    val recordingPulse = if (isRecording) {
+    val recordingPulseState: State<Float> = if (isRecording) {
         val transition = rememberInfiniteTransition(label = "voice_orb_rec")
         transition.animateFloat(
             initialValue = 1.06f,
@@ -120,12 +127,12 @@ fun AiVoiceOrb(
                 repeatMode = RepeatMode.Reverse
             ),
             label = "orb_recording_pulse"
-        ).value
+        )
     } else {
-        1.06f
+        staticRecState
     }
 
-    val speakingPulse = if (isActiveSpeaking) {
+    val speakingPulseState: State<Float> = if (isActiveSpeaking) {
         val transition = rememberInfiniteTransition(label = "voice_orb_speak")
         transition.animateFloat(
             initialValue = 1.0f,
@@ -135,12 +142,12 @@ fun AiVoiceOrb(
                 repeatMode = RepeatMode.Reverse
             ),
             label = "orb_speaking_pulse"
-        ).value
+        )
     } else {
-        1.0f
+        staticOneState
     }
 
-    val speakingWavePhase = if (isRecording || isActiveSpeaking) {
+    val speakingWavePhaseState: State<Float> = if (isRecording || isActiveSpeaking) {
         val transition = rememberInfiniteTransition(label = "voice_orb_wave")
         transition.animateFloat(
             initialValue = 0f,
@@ -150,13 +157,13 @@ fun AiVoiceOrb(
                 repeatMode = RepeatMode.Restart
             ),
             label = "orb_speaking_wave"
-        ).value
+        )
     } else {
-        0f
+        staticZeroState
     }
 
     val targetLockProgress = (orbState as? VoiceOrbState.Detecting)?.progress ?: 0f
-    val lockInProgress by animateFloatAsState(
+    val lockInProgressState = animateFloatAsState(
         targetValue = targetLockProgress,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
@@ -209,14 +216,17 @@ fun AiVoiceOrb(
         Canvas(modifier = Modifier.size(116.dp)) {
             val center = Offset(size.width / 2f, size.height / 2f)
             val baseOrbRadius = 38.dp.toPx() // 76.dp diameter core orb
+            val lockInProgress = lockInProgressState.value
+            val speakingPulse = speakingPulseState.value
+            val speakingWavePhase = speakingWavePhaseState.value
 
             val scale = when {
-                isRecording -> recordingPulse
+                isRecording -> recordingPulseState.value
                 orbState is VoiceOrbState.Speaking -> speakingPulse
-                orbState is VoiceOrbState.Listening -> idlePulse
+                orbState is VoiceOrbState.Listening -> idlePulseState.value
                 orbState is VoiceOrbState.Detecting -> 1.0f + (lockInProgress * 0.06f)
                 orbState is VoiceOrbState.Muted -> 0.96f
-                else -> idlePulse
+                else -> idlePulseState.value
             }
 
             val scaledRadius = baseOrbRadius * scale

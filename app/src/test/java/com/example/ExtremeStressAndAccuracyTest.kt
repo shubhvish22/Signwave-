@@ -427,4 +427,53 @@ class ExtremeStressAndAccuracyTest {
         assertTrue(tokens.isNotEmpty())
         assertTrue("Translator must cap processed token count", tokens.size <= 120)
     }
+
+    @Test
+    fun rapidSignSwitchWithinCooldownAllowsDistinctSignWithoutStall() {
+        val filter = TemporalStabilityFilter(
+            confidenceThreshold = 0.82f,
+            staticFramesRequired = 6,
+            cooldownMs = 2_000L
+        )
+
+        var committedA: RawSignPrediction? = null
+        for (i in 1..6) {
+            committedA = filter.process(RawSignPrediction("sign_water", 0.92f, false), i * 33L).committedPrediction
+        }
+        assertEquals("sign_water", committedA?.signId)
+
+        // Immediately switch to a distinct sign within sign_water's 2s cooldown window
+        var committedB: RawSignPrediction? = null
+        for (i in 1..6) {
+            committedB = filter.process(RawSignPrediction("sign_help", 0.91f, false), 220L + i * 33L).committedPrediction
+        }
+        assertNotNull("Distinct sign must not be blocked by previous sign's cooldown", committedB)
+        assertEquals("sign_help", committedB?.signId)
+    }
+
+    @Test
+    fun outOfRangeOrNonFiniteModelLogitsNeverThrowIndexOutOfBounds() {
+        val labels = listOf("sign_water", "sign_help")
+        // Score array larger than label list + highest logit out of label range (negative class)
+        assertNull(
+            com.example.ml.LiteRtSignClassifier.selectBestPrediction(
+                scores = floatArrayOf(0.05f, 0.05f, 0.90f, 0.0f),
+                classLabels = labels
+            )
+        )
+        // NaN & Infinity poisoned logits safely discarded
+        assertNull(
+            com.example.ml.LiteRtSignClassifier.selectBestPrediction(
+                scores = floatArrayOf(Float.NaN, Float.POSITIVE_INFINITY),
+                classLabels = labels
+            )
+        )
+        // Empty logits safely discarded
+        assertNull(
+            com.example.ml.LiteRtSignClassifier.selectBestPrediction(
+                scores = FloatArray(0),
+                classLabels = labels
+            )
+        )
+    }
 }

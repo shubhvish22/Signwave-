@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -11,6 +12,7 @@ import com.example.ui.theme.SignVoiceTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        scrubIncomingIntent(intent)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -20,6 +22,20 @@ class MainActivity : ComponentActivity() {
             SignVoiceTheme {
                 SignTranslatorScreen()
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        scrubIncomingIntent(intent)
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
+    private fun scrubIncomingIntent(incoming: Intent?) {
+        // MainActivity expects zero external Intent extras or URIs; drop arbitrary payloads defensively.
+        runCatching {
+            incoming?.replaceExtras(Bundle())
+            incoming?.data = null
         }
     }
 }

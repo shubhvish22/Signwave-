@@ -28,7 +28,11 @@ import com.example.ml.SignRecognitionEngine
 import com.example.ml.SignSessionAnalyzer
 import com.example.ml.SignTranscriptToken
 import com.example.ml.TemporalStabilityFilter
+import com.example.security.InputSanitizer
+import com.example.security.SecurityIntegrityGuard
+import com.example.security.SecurityRiskLevel
 import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -41,6 +45,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface VoiceOrbState {
     data object Listening : VoiceOrbState
@@ -163,6 +168,21 @@ class SignTranslatorViewModel internal constructor(
 
     init {
         handLandmarkerEngine.startAsync()
+
+        viewModelScope.launch(safeScopeHandler) {
+            val report = withContext(Dispatchers.IO) {
+                SecurityIntegrityGuard.evaluateContext(getApplication())
+            }
+            if (report.riskLevel == SecurityRiskLevel.COMPROMISED) {
+                _uiState.update { current ->
+                    if (current.pipelineWarning.isNullOrBlank()) {
+                        current.copy(pipelineWarning = "Runtime integrity check flagged tampering")
+                    } else {
+                        current
+                    }
+                }
+            }
+        }
 
         viewModelScope.launch(safeScopeHandler) {
             handLandmarkerEngine.pipelineError.collect { err ->
@@ -667,11 +687,16 @@ class SignTranslatorViewModel internal constructor(
     }
 
     fun updateReplyInput(text: String) {
-        _uiState.update { it.copy(replyInputText = text) }
+        val bounded = if (text.length > InputSanitizer.MAX_REPLY_INPUT_LENGTH) {
+            text.substring(0, InputSanitizer.MAX_REPLY_INPUT_LENGTH)
+        } else {
+            text
+        }
+        _uiState.update { it.copy(replyInputText = bounded) }
     }
 
     fun submitReplyText(rawText: String = _uiState.value.replyInputText) {
-        val clean = rawText.trim()
+        val clean = InputSanitizer.sanitizeReplyInput(rawText)
         if (clean.isEmpty()) return
 
         stopPlayback()

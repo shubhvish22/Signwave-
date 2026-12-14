@@ -16,19 +16,24 @@ data class RawSignPrediction(
  */
 class LandmarkGestureClassifier {
 
-    private data class MotionSample(
-        val wristX: Float,
-        val wristY: Float,
-        val palmScale: Float,
-        val handCount: Int,
-        val timestampMs: Long
-    )
-
-    private val motionHistory = ArrayDeque<MotionSample>(DYNAMIC_BUFFER_CAPACITY)
+    private val motionWristX = FloatArray(DYNAMIC_BUFFER_CAPACITY)
+    private val motionWristY = FloatArray(DYNAMIC_BUFFER_CAPACITY)
+    private var motionHead = 0
+    private var motionSize = 0
 
     fun reset() {
-        motionHistory.clear()
+        motionHead = 0
+        motionSize = 0
     }
+
+    private fun dropOldestMotion() {
+        if (motionSize <= 0) return
+        motionHead = (motionHead + 1) % DYNAMIC_BUFFER_CAPACITY
+        motionSize--
+    }
+
+    private fun motionXAt(offset: Int): Float = motionWristX[(motionHead + offset) % DYNAMIC_BUFFER_CAPACITY]
+    private fun motionYAt(offset: Int): Float = motionWristY[(motionHead + offset) % DYNAMIC_BUFFER_CAPACITY]
 
     fun classify(frame: NormalizedHandFrame): RawSignPrediction? {
         classifyMotionOrTwoHand(frame)?.let { return it }
@@ -41,14 +46,12 @@ class LandmarkGestureClassifier {
     fun classifyMotionOrTwoHand(frame: NormalizedHandFrame): RawSignPrediction? {
         val hands = frame.hands
         if (hands.isEmpty()) {
-            if (motionHistory.isNotEmpty()) {
-                motionHistory.removeFirst()
-            }
+            dropOldestMotion()
             return null
         }
 
         val primary = hands[0]
-        recordMotion(primary, hands.size, frame.timestampMs)
+        recordMotion(primary)
 
         // 1. Check 2-hand signs first (HELP, MORE, FRIEND, WAIT, FINISH)
         if (hands.size >= 2) {
@@ -82,33 +85,30 @@ class LandmarkGestureClassifier {
     }
 
     private fun isPalmInDynamicMotion(): Boolean {
-        if (motionHistory.size < 2) return false
+        if (motionSize < 2) return false
         var minX = Float.MAX_VALUE
         var maxX = -Float.MAX_VALUE
         var minY = Float.MAX_VALUE
         var maxY = -Float.MAX_VALUE
-        for (sample in motionHistory) {
-            if (sample.wristX < minX) minX = sample.wristX
-            if (sample.wristX > maxX) maxX = sample.wristX
-            if (sample.wristY < minY) minY = sample.wristY
-            if (sample.wristY > maxY) maxY = sample.wristY
+        for (i in 0 until motionSize) {
+            val wx = motionXAt(i)
+            val wy = motionYAt(i)
+            if (wx < minX) minX = wx
+            if (wx > maxX) maxX = wx
+            if (wy < minY) minY = wy
+            if (wy > maxY) maxY = wy
         }
         return (maxX - minX) > 0.042f || (maxY - minY) > 0.042f
     }
 
-    private fun recordMotion(hand: NormalizedHand, handCount: Int, timestampMs: Long) {
-        if (motionHistory.size >= DYNAMIC_BUFFER_CAPACITY) {
-            motionHistory.removeFirst()
+    private fun recordMotion(hand: NormalizedHand) {
+        if (motionSize >= DYNAMIC_BUFFER_CAPACITY) {
+            dropOldestMotion()
         }
-        motionHistory.addLast(
-            MotionSample(
-                wristX = hand.wristAnchorX,
-                wristY = hand.wristAnchorY,
-                palmScale = hand.palmScale,
-                handCount = handCount,
-                timestampMs = timestampMs
-            )
-        )
+        val tail = (motionHead + motionSize) % DYNAMIC_BUFFER_CAPACITY
+        motionWristX[tail] = hand.wristAnchorX
+        motionWristY[tail] = hand.wristAnchorY
+        motionSize++
     }
 
     private data class HandGeometry(
@@ -224,10 +224,10 @@ class LandmarkGestureClassifier {
     }
 
     private fun classifyDynamicSign(hand: NormalizedHand, geom: HandGeometry): RawSignPrediction? {
-        val sampleCount = motionHistory.size
+        val sampleCount = motionSize
         if (sampleCount < DYNAMIC_MIN_FRAMES) return null
-        val first = motionHistory.first()
-        val last = motionHistory.last()
+        val firstY = motionYAt(0)
+        val lastY = motionYAt(sampleCount - 1)
 
         var minX = Float.MAX_VALUE
         var maxX = -Float.MAX_VALUE
@@ -235,16 +235,18 @@ class LandmarkGestureClassifier {
         var maxY = -Float.MAX_VALUE
         var xDirectionChanges = 0
         var prevDx = 0f
+        var prevWx = 0f
 
         for (i in 0 until sampleCount) {
-            val s = motionHistory[i]
-            if (s.wristX < minX) minX = s.wristX
-            if (s.wristX > maxX) maxX = s.wristX
-            if (s.wristY < minY) minY = s.wristY
-            if (s.wristY > maxY) maxY = s.wristY
+            val wx = motionXAt(i)
+            val wy = motionYAt(i)
+            if (wx < minX) minX = wx
+            if (wx > maxX) maxX = wx
+            if (wy < minY) minY = wy
+            if (wy > maxY) maxY = wy
 
             if (i > 0) {
-                val dx = s.wristX - motionHistory[i - 1].wristX
+                val dx = wx - prevWx
                 if (abs(dx) > 0.006f) {
                     if (prevDx != 0f && (dx * prevDx < 0f)) {
                         xDirectionChanges++
@@ -252,11 +254,12 @@ class LandmarkGestureClassifier {
                     prevDx = dx
                 }
             }
+            prevWx = wx
         }
 
         val spanX = maxX - minX
         val spanY = maxY - minY
-        val netDy = last.wristY - first.wristY
+        val netDy = lastY - firstY
 
         val isOpenPalm = geom.indexExtended && geom.middleExtended && geom.ringExtended && geom.pinkyExtended
         val isClosedFist = !geom.indexExtended && !geom.middleExtended && !geom.ringExtended && !geom.pinkyExtended
@@ -268,7 +271,7 @@ class LandmarkGestureClassifier {
         }
 
         // THANK YOU: Flat palm sweeping downward & forward from upper-mid frame (chin area)
-        if (isOpenPalm && first.wristY < 0.66f && netDy > 0.042f && spanX < 0.16f) {
+        if (isOpenPalm && firstY < 0.66f && netDy > 0.042f && spanX < 0.16f) {
             return RawSignPrediction("sign_thank_you", 0.90f, isDynamic = true)
         }
 
