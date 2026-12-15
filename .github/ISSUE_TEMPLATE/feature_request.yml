@@ -1,0 +1,17 @@
+name: Feature Request
+description: Suggest a new ASL sign, accessibility improvement, or UI enhancement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Feature description
+      description: Describe what you would like SignWave to do and how it helps signers/listeners.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Relevant ASL sign notes, device considerations, or mockups.
