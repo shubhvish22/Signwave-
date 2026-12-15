@@ -58,14 +58,18 @@ jobs:
         run: ./gradlew :app:assembleDebug --no-daemon
 
       - name: Build Signed Release APK (when keystore secrets are configured)
-        if: ${{ github.event_name != 'pull_request' && secrets.STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '' && secrets.KEYSTORE_BASE64 != '' }}
+        if: github.event_name != 'pull_request'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
-          ./gradlew :app:assembleRelease --no-daemon
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
+            ./gradlew :app:assembleRelease --no-daemon
+          else
+            echo "Release keystore secrets not configured; skipping signed release build."
+          fi
 
       - name: Prepare APK artifacts
         run: |
@@ -81,7 +85,7 @@ jobs:
           path: SignWave-*.apk
 
       - name: Publish GitHub Release
-        if: ${{ github.event_name != 'pull_request' }}
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
